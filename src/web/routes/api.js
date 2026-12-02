@@ -1,0 +1,335 @@
+import { ChannelType } from 'discord.js';
+import { Router } from 'express';
+import {
+  addBadWord,
+  addTodo,
+  clearUserWarning,
+  countPendingReminders,
+  createReminder,
+  deleteReminderById,
+  deleteTodoById,
+  getGuildSettings,
+  getTopXp,
+  listAllReminders,
+  listAllTodos,
+  listBadWords,
+  listUserWarnings,
+  removeBadWord,
+  resetUserXp,
+  setUserXp,
+  toggleTodoById,
+  upsertGuildSettings,
+} from '../../database/db.js';
+import { clearAllContexts, DEFAULT_SYSTEM_INSTRUCTION, getContextChannelCount } from '../../services/aiService.js';
+import { parseReminderTime } from '../../services/cronService.js';
+import { getQueueInfo, stopPlayback } from '../../services/musicService.js';
+import { requireAuth } from '../middlewares/auth.js';
+
+const VALID_PROVIDERS = new Set(['gemini', 'openai', 'deepseek', 'custom']);
+
+function resolveGuild(client) {
+  const guildId = process.env.GUILD_ID || client?.guilds?.cache?.first()?.id || '';
+  const guild = guildId ? client?.guilds?.cache?.get(guildId) ?? null : null;
+  return { guildId, guild };
+}
+
+function resolveMemberName(guild, userId) {
+  const m = guild?.members?.cache?.get(userId);
+  return m ? `${m.displayName} (${m.user.username})` : userId;
+}
+
+function sanitizeSettings(s) {
+  return {
+    guild_id: s.guild_id,
+    welcome_channel_id: s.welcome_channel_id || '',
+    welcome_message: s.welcome_message ?? 'Chào mừng {user} đã gia nhập **{server}**!',
+    default_role_id: s.default_role_id || '',
+    default_timeout_minutes: s.default_timeout_minutes || 2,
+    ai_mention_enabled: Boolean(s.ai_mention_enabled),
+    ai_system_prompt: s.ai_system_prompt ?? DEFAULT_SYSTEM_INSTRUCTION,
+    ai_provider: s.ai_provider || 'gemini',
+    ai_model: s.ai_model || '',
+    ai_base_url: s.ai_base_url || '',
+    has_ai_api_key: Boolean(s.ai_api_key),
+  };
+}
+
+export function createApiRouter(client) {
+  const router = Router();
+  router.use(requireAuth);
+
+  router.get('/bot-status', (_req, res) => {
+    const { guildId, guild } = resolveGuild(client);
+    const online = Boolean(client?.isReady?.());
+    const queue = guildId ? getQueueInfo(guildId) : null;
+    const topXp = getTopXp(10).map((r) => ({
+      ...r,
+      username: resolveMemberName(guild, r.user_id),
+    }));
+
+    res.json({
+      online,
+      tag: client?.user?.tag || 'Offline',
+      uptimeSeconds: online && client.uptime ? Math.floor(client.uptime / 1000) : 0,
+      memoryMb: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(1)),
+      memberCount: guild?.memberCount ?? 0,
+      pendingReminders: countPendingReminders(),
+      aiContextChannels: getContextChannelCount(),
+      music: queue
+        ? { title: queue.current.title, duration: queue.current.duration, upcomingCount: queue.upcoming.length }
+        : null,
+      topXp,
+    });
+  });
+
+  router.patch('/xp/:userId', (req, res) => {
+    const xp = Number(req.body?.xp);
+    if (!Number.isFinite(xp) || !Number.isInteger(xp) || xp < 0) {
+      return res.status(400).json({ error: 'XP phải là số nguyên không âm (>= 0).' });
+    }
+    res.json(setUserXp(req.params.userId, xp));
+  });
+
+  router.post('/xp/:userId/reset', (req, res) => {
+    res.json(resetUserXp(req.params.userId));
+  });
+
+  router.get('/settings', (_req, res) => {
+    const { guildId, guild } = resolveGuild(client);
+    if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+
+    const channels = guild
+      ? [...guild.channels.cache.values()]
+          .filter((c) => c.type === ChannelType.GuildText)
+          .sort((a, b) => a.rawPosition - b.rawPosition)
+          .map((c) => ({ id: c.id, name: c.name }))
+      : [];
+
+    const roles = guild
+      ? [...guild.roles.cache.values()]
+          .filter((r) => r.id !== guild.id && !r.managed)
+          .sort((a, b) => b.position - a.position)
+          .map((r) => ({ id: r.id, name: r.name }))
+      : [];
+
+    const members = guild
+      ? [...guild.members.cache.values()]
+          .filter((m) => !m.user.bot)
+          .map((m) => ({ id: m.id, name: `${m.displayName} (${m.user.username})` }))
+      : [];
+
+    res.json({
+      guildOnline: Boolean(guild),
+      settings: sanitizeSettings(getGuildSettings(guildId)),
+      channels,
+      roles,
+      members,
+    });
+  });
+
+  router.put('/settings', (req, res) => {
+    const { guildId } = resolveGuild(client);
+    if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+
+    const b = req.body ?? {};
+    const patch = {};
+
+    if (b.welcome_channel_id !== undefined) patch.welcome_channel_id = String(b.welcome_channel_id || '').trim() || null;
+    if (b.default_role_id !== undefined) patch.default_role_id = String(b.default_role_id || '').trim() || null;
+    if (b.welcome_message !== undefined) {
+      const msg = String(b.welcome_message || '').trim();
+      if (msg.length > 1000) return res.status(400).json({ error: 'Lời chào tối đa 1000 ký tự.' });
+      patch.welcome_message = msg || null;
+    }
+    if (b.default_timeout_minutes !== undefined) {
+      const mins = Number(b.default_timeout_minutes);
+      if (!Number.isInteger(mins) || mins < 1 || mins > 40320) {
+        return res.status(400).json({ error: 'Thời gian timeout mặc định phải từ 1 đến 40320 phút.' });
+      }
+      patch.default_timeout_minutes = mins;
+    }
+    if (b.ai_mention_enabled !== undefined) patch.ai_mention_enabled = Boolean(b.ai_mention_enabled);
+    if (b.ai_system_prompt !== undefined) {
+      const prompt = String(b.ai_system_prompt || '').trim();
+      if (prompt.length > 4000) return res.status(400).json({ error: 'System Prompt tối đa 4000 ký tự.' });
+      patch.ai_system_prompt = prompt || null;
+    }
+    if (b.ai_provider !== undefined) {
+      const provider = String(b.ai_provider).trim().toLowerCase();
+      if (!VALID_PROVIDERS.has(provider)) {
+        return res.status(400).json({ error: 'Nhà cung cấp AI không hợp lệ.' });
+      }
+      patch.ai_provider = provider;
+    }
+    if (b.ai_model !== undefined) {
+      const model = String(b.ai_model || '').trim();
+      if (model.length > 200) return res.status(400).json({ error: 'Tên model tối đa 200 ký tự.' });
+      patch.ai_model = model || null;
+    }
+    if (b.ai_base_url !== undefined) {
+      const urlRaw = String(b.ai_base_url || '').trim();
+      if (urlRaw) {
+        try {
+          const parsed = new URL(urlRaw);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('invalid');
+        } catch {
+          return res.status(400).json({ error: 'Base URL phải bắt đầu bằng http:// hoặc https://.' });
+        }
+      }
+      patch.ai_base_url = urlRaw || null;
+    }
+    const effectiveProvider = patch.ai_provider ?? getGuildSettings(guildId).ai_provider;
+    const effectiveBaseUrl = patch.ai_base_url !== undefined ? patch.ai_base_url : getGuildSettings(guildId).ai_base_url;
+    if (effectiveProvider === 'custom' && !effectiveBaseUrl) {
+      return res.status(400).json({ error: 'Nhà cung cấp Custom yêu cầu Base URL hợp lệ.' });
+    }
+    if (b.clear_ai_api_key === true) {
+      patch.ai_api_key = null;
+    } else if (typeof b.ai_api_key === 'string' && b.ai_api_key.trim()) {
+      patch.ai_api_key = b.ai_api_key.trim();
+    }
+
+    const updated = upsertGuildSettings(guildId, patch);
+    res.json({ settings: sanitizeSettings(updated) });
+  });
+
+  router.get('/badwords', (_req, res) => {
+    const { guildId } = resolveGuild(client);
+    res.json({ items: guildId ? listBadWords(guildId) : [] });
+  });
+
+  router.post('/badwords', (req, res) => {
+    const { guildId } = resolveGuild(client);
+    if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+    const word = String(req.body?.word || '').trim();
+    if (!word || word.length > 100) {
+      return res.status(400).json({ error: 'Từ cấm phải từ 1 đến 100 ký tự.' });
+    }
+    const result = addBadWord(guildId, word);
+    if (result.error === 'invalid') return res.status(400).json({ error: 'Từ cấm không hợp lệ sau chuẩn hóa.' });
+    if (result.error === 'duplicate') return res.status(409).json({ error: 'Từ cấm đã tồn tại trong danh sách.' });
+    res.status(201).json(result.item);
+  });
+
+  router.delete('/badwords/:id', (req, res) => {
+    const { guildId } = resolveGuild(client);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID không hợp lệ.' });
+    if (!removeBadWord(guildId, id)) return res.status(404).json({ error: 'Không tìm thấy từ cấm.' });
+    res.json({ deleted: true });
+  });
+
+  router.get('/warnings', (_req, res) => {
+    const { guildId, guild } = resolveGuild(client);
+    const items = (guildId ? listUserWarnings(guildId) : []).map((w) => {
+      const member = guild?.members?.cache?.get(w.user_id);
+      const disabledUntil = member?.communicationDisabledUntilTimestamp;
+      return {
+        ...w,
+        username: resolveMemberName(guild, w.user_id),
+        timed_out_until: disabledUntil && disabledUntil > Date.now() ? disabledUntil : null,
+      };
+    });
+    res.json({ items });
+  });
+
+  router.post('/warnings/:userId/clear', async (req, res) => {
+    const { guildId, guild } = resolveGuild(client);
+    const userId = req.params.userId;
+    const warningCleared = clearUserWarning(guildId, userId);
+
+    let timeoutCleared = false;
+    let note = warningCleared ? 'Đã xóa cảnh báo.' : 'Không có cảnh báo đang lưu.';
+    if (guild) {
+      const member = await guild.members.fetch(userId).catch(() => null);
+      if (member?.isCommunicationDisabled()) {
+        try {
+          await member.timeout(null, 'Gỡ timeout từ Web Dashboard');
+          timeoutCleared = true;
+          note = 'Đã xóa cảnh báo và gỡ Timeout trên Discord.';
+        } catch (err) {
+          note = `Đã xóa cảnh báo trong DB, nhưng không gỡ được Timeout Discord: ${err.message}`;
+        }
+      }
+    }
+    res.json({ warningCleared, timeoutCleared, note });
+  });
+
+  router.get('/reminders', (_req, res) => {
+    const { guild } = resolveGuild(client);
+    const items = listAllReminders().map((r) => ({
+      ...r,
+      username: resolveMemberName(guild, r.user_id),
+      channel_name: guild?.channels?.cache?.get(r.channel_id)?.name || r.channel_id,
+    }));
+    res.json({ items });
+  });
+
+  router.post('/reminders', (req, res) => {
+    const userId = String(req.body?.user_id || '').trim();
+    const channelId = String(req.body?.channel_id || '').trim();
+    const message = String(req.body?.message || '').trim();
+    const timeRaw = String(req.body?.time || '').trim();
+
+    if (!userId || !channelId || !message || message.length > 500 || !timeRaw) {
+      return res.status(400).json({ error: 'Thiếu user_id, channel_id, thời gian hoặc nội dung (<= 500 ký tự).' });
+    }
+    const remindAt = parseReminderTime(timeRaw) ?? (Date.parse(timeRaw.replace('T', ' ')) || null);
+    if (!remindAt || remindAt <= Date.now()) {
+      return res.status(400).json({ error: 'Thời gian không hợp lệ hoặc nằm ở quá khứ (vd: 10m, 14:30, 2026-12-25 09:00).' });
+    }
+    res.status(201).json(createReminder(userId, channelId, message, remindAt));
+  });
+
+  router.delete('/reminders/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID không hợp lệ.' });
+    if (!deleteReminderById(id)) return res.status(404).json({ error: 'Không tìm thấy nhắc lịch.' });
+    res.json({ deleted: true });
+  });
+
+  router.get('/todos', (_req, res) => {
+    const { guild } = resolveGuild(client);
+    const items = listAllTodos().map((t) => ({
+      ...t,
+      username: resolveMemberName(guild, t.user_id),
+    }));
+    res.json({ items });
+  });
+
+  router.post('/todos', (req, res) => {
+    const userId = String(req.body?.user_id || '').trim();
+    const task = String(req.body?.task || '').trim();
+    if (!userId || !task || task.length > 300) {
+      return res.status(400).json({ error: 'Thiếu user_id hoặc nội dung việc (<= 300 ký tự).' });
+    }
+    res.status(201).json(addTodo(userId, task));
+  });
+
+  router.patch('/todos/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || typeof req.body?.is_done !== 'boolean') {
+      return res.status(400).json({ error: 'ID hoặc trạng thái is_done không hợp lệ.' });
+    }
+    if (!toggleTodoById(id, req.body.is_done)) return res.status(404).json({ error: 'Không tìm thấy công việc.' });
+    res.json({ updated: true });
+  });
+
+  router.delete('/todos/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID không hợp lệ.' });
+    if (!deleteTodoById(id)) return res.status(404).json({ error: 'Không tìm thấy công việc.' });
+    res.json({ deleted: true });
+  });
+
+  router.post('/ai/clear-context', (_req, res) => {
+    res.json({ clearedChannels: clearAllContexts() });
+  });
+
+  router.post('/music/stop', (_req, res) => {
+    const { guildId } = resolveGuild(client);
+    res.json({ stopped: guildId ? stopPlayback(guildId) : false });
+  });
+
+  return router;
+}

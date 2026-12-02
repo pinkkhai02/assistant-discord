@@ -1,0 +1,121 @@
+<%- include('partials/nav') %>
+
+<div class="flex items-center justify-between">
+  <h1 class="text-xl font-semibold">Tổng quan hệ thống</h1>
+  <button onclick="loadDashboard()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Làm mới</button>
+</div>
+
+<section class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">Trạng thái Bot</div>
+    <div id="stat-status" class="text-lg font-semibold mt-1">—</div>
+    <div id="stat-tag" class="text-xs text-slate-400 truncate mt-0.5"></div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">Uptime</div>
+    <div id="stat-uptime" class="text-lg font-semibold mt-1">—</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">RAM đang dùng</div>
+    <div id="stat-ram" class="text-lg font-semibold mt-1">—</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">Thành viên Server</div>
+    <div id="stat-members" class="text-lg font-semibold mt-1">—</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 col-span-2 lg:col-span-1">
+    <div class="text-xs text-slate-400">Nhắc việc đang chờ</div>
+    <div id="stat-reminders" class="text-lg font-semibold mt-1">—</div>
+  </div>
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+  <h2 class="text-base font-semibold">Top 10 Thành viên XP cao nhất</h2>
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm text-left">
+      <thead class="text-xs text-slate-400 border-b border-slate-800">
+        <tr>
+          <th class="py-2 pr-3">#</th>
+          <th class="py-2 pr-3">Thành viên</th>
+          <th class="py-2 pr-3">Level</th>
+          <th class="py-2 pr-3">Điểm XP</th>
+          <th class="py-2 text-right">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody id="xp-tbody" class="divide-y divide-slate-800"></tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+<script src="/app.js"></script>
+<script>
+  function fmtUptime(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return `${h}h ${m}m ${s}s`;
+  }
+
+  async function loadDashboard() {
+    try {
+      const d = await apiFetch('/api/bot-status');
+      const statusEl = document.getElementById('stat-status');
+      statusEl.textContent = d.online ? '🟢 Online' : '🔴 Offline';
+      statusEl.className = `text-lg font-semibold mt-1 ${d.online ? 'text-emerald-400' : 'text-rose-400'}`;
+      document.getElementById('stat-tag').textContent = d.tag;
+      document.getElementById('stat-uptime').textContent = d.online ? fmtUptime(d.uptimeSeconds) : '0s';
+      document.getElementById('stat-ram').textContent = `${d.memoryMb} MB`;
+      document.getElementById('stat-members').textContent = d.memberCount;
+      document.getElementById('stat-reminders').textContent = d.pendingReminders;
+
+      const tbody = document.getElementById('xp-tbody');
+      if (!d.topXp.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-500">Chưa có dữ liệu XP.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = d.topXp.map((u, idx) => `
+        <tr>
+          <td class="py-2.5 pr-3 text-slate-400">${idx + 1}</td>
+          <td class="py-2.5 pr-3 font-medium">${escHtml(u.username)}</td>
+          <td class="py-2.5 pr-3">Lv.${u.level}</td>
+          <td class="py-2.5 pr-3">
+            <input id="xp-${escHtml(u.user_id)}" type="number" min="0" value="${u.xp}"
+              class="w-24 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-sm" />
+          </td>
+          <td class="py-2.5 text-right space-x-2 whitespace-nowrap">
+            <button onclick="saveXp('${escHtml(u.user_id)}')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-xs">Lưu</button>
+            <button onclick="resetXp('${escHtml(u.user_id)}')" class="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-600 text-xs">Reset</button>
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function saveXp(userId) {
+    const xp = Number(document.getElementById(`xp-${userId}`).value);
+    try {
+      await apiFetch(`/api/xp/${userId}`, { method: 'PATCH', body: JSON.stringify({ xp }) });
+      showToast('Đã cập nhật XP');
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function resetXp(userId) {
+    try {
+      await apiFetch(`/api/xp/${userId}/reset`, { method: 'POST' });
+      showToast('Đã reset XP về 0');
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  loadDashboard();
+</script>
+</body>
+</html>

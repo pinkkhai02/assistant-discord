@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initDb } from '../../src/database/db.js';
+import { createSession, destroySession, isValidSession, verifyDashboardPassword } from '../../src/web/middlewares/auth.js';
+import { createWebApp } from '../../src/web/server.js';
+
+test('auth fails closed when DASHBOARD_PASSWORD missing and validates sessions', () => {
+  const prev = process.env.DASHBOARD_PASSWORD;
+  delete process.env.DASHBOARD_PASSWORD;
+  assert.equal(verifyDashboardPassword('anything'), false);
+
+  process.env.DASHBOARD_PASSWORD = 'secret-pass';
+  assert.equal(verifyDashboardPassword('wrong'), false);
+  assert.equal(verifyDashboardPassword('secret-pass'), true);
+
+  const token = createSession(1000);
+  assert.equal(isValidSession(token, 2000), true);
+  assert.equal(isValidSession(token, 1000 + 25 * 60 * 60_000), false);
+
+  const token2 = createSession(1000);
+  destroySession(token2);
+  assert.equal(isValidSession(token2, 2000), false);
+
+  if (prev === undefined) delete process.env.DASHBOARD_PASSWORD;
+  else process.env.DASHBOARD_PASSWORD = prev;
+});
+
+test('Express dashboard blocks unauthenticated API/pages and grants cookie session after login', async () => {
+  initDb(':memory:');
+  const prevPass = process.env.DASHBOARD_PASSWORD;
+  const prevGuild = process.env.GUILD_ID;
+  process.env.DASHBOARD_PASSWORD = 'admin-password';
+  process.env.GUILD_ID = 'g-test';
+
+  const app = createWebApp({ isReady: () => false, guilds: { cache: new Map() } });
+  const server = app.listen(0);
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const unauthApi = await fetch(`${base}/api/bot-status`);
+    assert.equal(unauthApi.status, 401);
+
+    const unauthPage = await fetch(`${base}/`, { redirect: 'manual' });
+    assert.equal(unauthPage.status, 302);
+    assert.equal(unauthPage.headers.get('location'), '/login');
+
+    const badLogin = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=wrong',
+      redirect: 'manual',
+    });
+    assert.equal(badLogin.status, 401);
+
+    const goodLogin = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=admin-password',
+      redirect: 'manual',
+    });
+    assert.equal(goodLogin.status, 302);
+    const cookie = goodLogin.headers.get('set-cookie').split(';')[0];
+
+    const authedApi = await fetch(`${base}/api/bot-status`, { headers: { Cookie: cookie } });
+    assert.equal(authedApi.status, 200);
+    const body = await authedApi.json();
+    assert.equal(body.online, false);
+
+    // Ensure ai_api_key is masked on GET /api/settings
+    await fetch(`${base}/api/settings`, {
+      method: 'PUT',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_provider: 'openai', ai_model: 'gpt-4o-mini', ai_api_key: 'sk-super-secret' }),
+    });
+    const settingsRes = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+    const settingsJson = await settingsRes.json();
+    assert.equal(settingsJson.settings.has_ai_api_key, true);
+    assert.equal('ai_api_key' in settingsJson.settings, false);
+  } finally {
+    server.close();
+    if (prevPass === undefined) delete process.env.DASHBOARD_PASSWORD;
+    else process.env.DASHBOARD_PASSWORD = prevPass;
+    if (prevGuild === undefined) delete process.env.GUILD_ID;
+    else process.env.GUILD_ID = prevGuild;
+  }
+});

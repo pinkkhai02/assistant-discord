@@ -1,0 +1,164 @@
+<%- include('partials/nav') %>
+
+<h1 class="text-xl font-semibold">Cấu hình AI &amp; Điều khiển Nhạc</h1>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-base font-semibold">Cấu hình AI &amp; Đổi Model</h2>
+    <button onclick="clearAiContext()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white">
+      Xóa bộ nhớ ngữ cảnh RAM (<span id="ctx-count">0</span> kênh)
+    </button>
+  </div>
+
+  <form id="ai-form" class="space-y-4 text-sm">
+    <label class="flex items-center gap-2.5 cursor-pointer">
+      <input id="ai_mention_enabled" type="checkbox" class="w-4 h-4 accent-indigo-500" />
+      <span>Bật tự động trả lời khi có người <code>@mention</code> bot</span>
+    </label>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-slate-300 mb-1">Nhà cung cấp AI (Provider)</label>
+        <select id="ai_provider" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700">
+          <option value="gemini">Google Gemini (mặc định)</option>
+          <option value="openai">OpenAI (GPT)</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="custom">Custom (OpenAI-Compatible URL)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-slate-300 mb-1">Tên Model AI</label>
+        <input id="ai_model" type="text" maxlength="200" placeholder="vd: gemini-2.5-flash, gpt-4o-mini, deepseek-chat"
+          class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+      </div>
+      <div>
+        <label class="block text-slate-300 mb-1">Base URL (bắt buộc nếu chọn Custom)</label>
+        <input id="ai_base_url" type="url" placeholder="https://api.openai.com/v1"
+          class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+      </div>
+      <div>
+        <label class="block text-slate-300 mb-1">API Key riêng (<span id="api-key-status" class="text-xs text-slate-400">Chưa đặt</span>)</label>
+        <div class="flex gap-2">
+          <input id="ai_api_key" type="password" autocomplete="new-password" placeholder="Để trống nếu giữ nguyên hoặc dùng .env"
+            class="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+          <button type="button" onclick="clearApiKey()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-rose-700 text-xs">Xóa key</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-slate-300 mb-1">System Prompt (Tính cách &amp; vai trò của bot)</label>
+      <textarea id="ai_system_prompt" rows="4" maxlength="4000"
+        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></textarea>
+    </div>
+
+    <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
+      Lưu cấu hình AI
+    </button>
+  </form>
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h2 class="text-base font-semibold">Trình phát nhạc Voice Channel</h2>
+    <p id="music-status" class="text-sm text-slate-400 mt-1">Đang kiểm tra...</p>
+  </div>
+  <button id="stop-music-btn" onclick="stopMusic()" class="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-sm font-medium text-white">
+    Dừng phát nhạc &amp; Rời phòng
+  </button>
+</section>
+
+</main>
+<script src="/app.js"></script>
+<script>
+  const MODEL_HINTS = {
+    gemini: 'gemini-2.5-flash',
+    openai: 'gpt-4o-mini',
+    deepseek: 'deepseek-chat',
+    custom: 'model-name',
+  };
+
+  document.getElementById('ai_provider').addEventListener('change', (e) => {
+    const modelInput = document.getElementById('ai_model');
+    modelInput.placeholder = `vd: ${MODEL_HINTS[e.target.value] || 'model-name'}`;
+  });
+
+  async function loadAiMusic() {
+    const [{ settings }, status] = await Promise.all([apiFetch('/api/settings'), apiFetch('/api/bot-status')]);
+    document.getElementById('ai_mention_enabled').checked = settings.ai_mention_enabled;
+    document.getElementById('ai_provider').value = settings.ai_provider;
+    document.getElementById('ai_model').value = settings.ai_model;
+    document.getElementById('ai_base_url').value = settings.ai_base_url;
+    document.getElementById('ai_system_prompt').value = settings.ai_system_prompt;
+    document.getElementById('api-key-status').textContent = settings.has_ai_api_key ? 'Đã lưu key riêng' : 'Dùng .env / Chưa đặt';
+    document.getElementById('ctx-count').textContent = status.aiContextChannels;
+
+    const musicEl = document.getElementById('music-status');
+    const stopBtn = document.getElementById('stop-music-btn');
+    if (status.music) {
+      musicEl.textContent = `🎶 Đang phát: ${status.music.title} (${status.music.duration}) · Chờ: ${status.music.upcomingCount} bài`;
+      stopBtn.disabled = false;
+      stopBtn.classList.remove('opacity-50');
+    } else {
+      musicEl.textContent = 'Hiện không có bài hát nào đang phát.';
+      stopBtn.disabled = true;
+      stopBtn.classList.add('opacity-50');
+    }
+  }
+
+  document.getElementById('ai-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        ai_mention_enabled: document.getElementById('ai_mention_enabled').checked,
+        ai_provider: document.getElementById('ai_provider').value,
+        ai_model: document.getElementById('ai_model').value,
+        ai_base_url: document.getElementById('ai_base_url').value,
+        ai_system_prompt: document.getElementById('ai_system_prompt').value,
+      };
+      const keyVal = document.getElementById('ai_api_key').value.trim();
+      if (keyVal) payload.ai_api_key = keyVal;
+
+      await apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      document.getElementById('ai_api_key').value = '';
+      showToast('Đã lưu cấu hình AI');
+      loadAiMusic();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  async function clearApiKey() {
+    try {
+      await apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify({ clear_ai_api_key: true }) });
+      showToast('Đã xóa API Key riêng');
+      loadAiMusic();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function clearAiContext() {
+    try {
+      const res = await apiFetch('/api/ai/clear-context', { method: 'POST' });
+      showToast(`Đã xóa ngữ cảnh của ${res.clearedChannels} kênh`);
+      loadAiMusic();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function stopMusic() {
+    try {
+      const res = await apiFetch('/api/music/stop', { method: 'POST' });
+      showToast(res.stopped ? 'Đã dừng phát nhạc' : 'Bot không đang phát nhạc');
+      loadAiMusic();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  loadAiMusic().catch((e) => showToast(e.message, true));
+</script>
+</body>
+</html>

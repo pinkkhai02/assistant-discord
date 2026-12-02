@@ -1,0 +1,159 @@
+<%- include('partials/nav') %>
+
+<h1 class="text-xl font-semibold">Quản lý Nhắc lịch &amp; To-do</h1>
+
+<section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+    <h2 class="text-base font-semibold">Nhắc lịch (Reminders)</h2>
+    <form id="reminder-form" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
+      <select id="rem-user" required class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></select>
+      <select id="rem-channel" required class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></select>
+      <input id="rem-time" type="text" required placeholder="Thời gian (10m, 14:30, 2026-12-25 09:00)"
+        class="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+      <input id="rem-msg" type="text" required maxlength="500" placeholder="Nội dung cần nhắc..."
+        class="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+      <button type="submit" class="sm:col-span-2 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium">Tạo nhắc lịch</button>
+    </form>
+    <div id="reminders-list" class="max-h-80 overflow-y-auto divide-y divide-slate-800 text-sm"></div>
+  </div>
+
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+    <h2 class="text-base font-semibold">Công việc (To-do)</h2>
+    <form id="todo-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-sm">
+      <select id="todo-user" required class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></select>
+      <input id="todo-task" type="text" required maxlength="300" placeholder="Nội dung công việc..."
+        class="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
+      <button type="submit" class="sm:col-span-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium">Thêm công việc</button>
+    </form>
+    <div id="todos-list" class="max-h-80 overflow-y-auto divide-y divide-slate-800 text-sm"></div>
+  </div>
+</section>
+
+</main>
+<script src="/app.js"></script>
+<script>
+  async function loadOptions() {
+    const data = await apiFetch('/api/settings');
+    const memberOpts = data.members.length
+      ? data.members.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('')
+      : '<option value="">-- Nhập ID/Bot offline --</option>';
+    document.getElementById('rem-user').innerHTML = memberOpts;
+    document.getElementById('todo-user').innerHTML = memberOpts;
+    document.getElementById('rem-channel').innerHTML = data.channels.length
+      ? data.channels.map((c) => `<option value="${escHtml(c.id)}">#${escHtml(c.name)}</option>`).join('')
+      : '<option value="">-- Không có kênh --</option>';
+  }
+
+  async function loadReminders() {
+    const { items } = await apiFetch('/api/reminders');
+    const el = document.getElementById('reminders-list');
+    if (!items.length) {
+      el.innerHTML = '<p class="py-4 text-slate-500 text-center">Chưa có nhắc lịch nào.</p>';
+      return;
+    }
+    el.innerHTML = items.map((r) => `
+      <div class="py-2.5 flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-medium break-words">${r.sent ? '✅' : '⏰'} ${escHtml(r.message)}</div>
+          <div class="text-xs text-slate-400 mt-0.5">
+            ${escHtml(r.username)} · #${escHtml(r.channel_name)} · ${new Date(r.remind_at).toLocaleString('vi-VN')}
+          </div>
+        </div>
+        <button onclick="deleteReminder(${r.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-700 text-xs shrink-0">Xóa</button>
+      </div>
+    `).join('');
+  }
+
+  async function loadTodos() {
+    const { items } = await apiFetch('/api/todos');
+    const el = document.getElementById('todos-list');
+    if (!items.length) {
+      el.innerHTML = '<p class="py-4 text-slate-500 text-center">Chưa có công việc nào.</p>';
+      return;
+    }
+    el.innerHTML = items.map((t) => `
+      <div class="py-2.5 flex items-center justify-between gap-2">
+        <label class="flex items-start gap-2 min-w-0 cursor-pointer">
+          <input type="checkbox" ${t.is_done ? 'checked' : ''} onchange="toggleTodo(${t.id}, this.checked)" class="mt-1 accent-indigo-500" />
+          <div class="min-w-0">
+            <div class="${t.is_done ? 'line-through text-slate-500' : ''} break-words">${escHtml(t.task)}</div>
+            <div class="text-xs text-slate-400">#${t.id} · ${escHtml(t.username)}</div>
+          </div>
+        </label>
+        <button onclick="deleteTodo(${t.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-700 text-xs shrink-0">Xóa</button>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('reminder-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/reminders', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: document.getElementById('rem-user').value,
+          channel_id: document.getElementById('rem-channel').value,
+          time: document.getElementById('rem-time').value,
+          message: document.getElementById('rem-msg').value,
+        }),
+      });
+      document.getElementById('rem-time').value = '';
+      document.getElementById('rem-msg').value = '';
+      showToast('Đã tạo nhắc lịch');
+      loadReminders();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('todo-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/todos', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: document.getElementById('todo-user').value,
+          task: document.getElementById('todo-task').value,
+        }),
+      });
+      document.getElementById('todo-task').value = '';
+      showToast('Đã thêm công việc');
+      loadTodos();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  async function toggleTodo(id, is_done) {
+    try {
+      await apiFetch(`/api/todos/${id}`, { method: 'PATCH', body: JSON.stringify({ is_done }) });
+      loadTodos();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteReminder(id) {
+    try {
+      await apiFetch(`/api/reminders/${id}`, { method: 'DELETE' });
+      showToast('Đã xóa nhắc lịch');
+      loadReminders();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteTodo(id) {
+    try {
+      await apiFetch(`/api/todos/${id}`, { method: 'DELETE' });
+      showToast('Đã xóa công việc');
+      loadTodos();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  Promise.all([loadOptions(), loadReminders(), loadTodos()]).catch((e) => showToast(e.message, true));
+</script>
+</body>
+</html>

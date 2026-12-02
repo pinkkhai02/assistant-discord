@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= title %> — Bot Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <nav class="bg-slate-900 border-b border-slate-800">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 font-semibold text-indigo-400">
+        <span>🤖</span>
+        <span>Discord Bot Admin</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1 sm:gap-2 text-sm">
+        <a href="/" class="px-3 py-1.5 rounded-lg <%= active === 'dashboard' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Tổng quan</a>
+        <a href="/settings" class="px-3 py-1.5 rounded-lg <%= active === 'settings' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Cấu hình &amp; Mod</a>
+        <a href="/productivity" class="px-3 py-1.5 rounded-lg <%= active === 'productivity' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Nhắc lịch &amp; To-do</a>
+        <a href="/ai-music" class="px-3 py-1.5 rounded-lg <%= active === 'ai-music' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">AI &amp; Nhạc</a>
+        <form method="POST" action="/logout" class="inline">
+          <button type="submit" class="px-3 py-1.5 rounded-lg text-rose-400 hover:bg-slate-800">Đăng xuất</button>
+        </form>
+      </div>
+    </div>
+  </nav>
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-lg text-sm font-medium shadow-lg"></div>
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
