@@ -1,28 +1,302 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title><%= title %> — Bot Dashboard</title>
+  <title><%= title %> — Tiểu Cúc Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            obsidian: '#0E1018',
+            surface: '#151824',
+            card: '#1A1E2E',
+            cardHover: '#22273B',
+            inputBg: '#111420',
+            borderc: '#2C324B',
+            daisy: {
+              400: '#FBBF24',
+              500: '#F59E0B',
+              600: '#D97706',
+            },
+            discord: {
+              400: '#818CF8',
+              500: '#6366F1',
+              600: '#4F46E5',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+    body {
+      background-color: #0E1018;
+      color: #F3F4F8;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    :focus-visible {
+      outline: 2px solid #FBBF24;
+      outline-offset: 2px;
+    }
+    .ambient-grid {
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(245, 158, 11, 0.08), transparent 34%),
+        radial-gradient(circle at 88% 12%, rgba(99, 102, 241, 0.09), transparent 36%);
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0E1018; }
+    ::-webkit-scrollbar-thumb { background: #2C324B; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3E4668; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+  <script src="/app.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://unpkg.com/alpinejs@3.14.3/dist/cdn.min.js" defer></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
-  <nav class="bg-slate-900 border-b border-slate-800">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2 font-semibold text-indigo-400">
-        <span>🤖</span>
-        <span>Discord Bot Admin</span>
+<body class="bg-obsidian text-[#F3F4F8] min-h-screen antialiased ambient-grid selection:bg-amber-500/30 selection:text-amber-100" x-data="appShell()">
+  <div class="min-h-screen flex">
+    <!-- Mobile Sidebar Backdrop -->
+    <div
+      x-cloak
+      x-show="sidebarOpen"
+      x-transition.opacity.duration.200ms
+      @click="sidebarOpen = false"
+      class="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm lg:hidden"
+      aria-hidden="true"
+    ></div>
+
+    <!-- Fixed Left Sidebar -->
+    <aside
+      :class="[
+        sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+        sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-64'
+      ]"
+      class="fixed inset-y-0 left-0 z-50 w-64 bg-surface/95 backdrop-blur-md border-r border-borderc flex flex-col transition-all duration-200 ease-out"
+      aria-label="Điều hướng chính"
+    >
+      <!-- Brand Header -->
+      <div class="h-16 px-4 flex items-center justify-between border-b border-borderc shrink-0">
+        <a href="/" class="flex items-center gap-3 min-w-0 cursor-pointer group">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400/20 to-indigo-500/20 border border-amber-400/35 flex items-center justify-center shrink-0 shadow-sm">
+            <!-- Custom Tiểu Cúc Daisy SVG Emblem -->
+            <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
+              <path d="M12 2.5c1.1 0 1.8 2.2 1.8 3.8S13.1 8.5 12 8.5s-1.8-.6-1.8-2.2S10.9 2.5 12 2.5Zm0 13c1.1 0 1.8 2.2 1.8 3.8S13.1 21.5 12 21.5s-1.8-.6-1.8-2.2 0.7-3.8 1.8-3.8ZM2.5 12c0-1.1 2.2-1.8 3.8-1.8s2.2.7 2.2 1.8-.6 1.8-2.2 1.8S2.5 13.1 2.5 12Zm13 0c0-1.1 2.2-1.8 3.8-1.8s2.2.7 2.2 1.8-.6 1.8-2.2 1.8-3.8-.7-3.8-1.8Zm-9.8-6.7c.8-.8 2.8.3 3.9 1.4s1.1 2 .3 2.8-1.7.8-2.8-.3S4.9 6.1 5.7 5.3Zm9.2 9.2c.8-.8 2.8.3 3.9 1.4s1.1 2 .3 2.8-1.7.8-2.8-.3-2.2-3.1-1.4-3.9Zm3.4-9.2c.8.8-.3 2.8-1.4 3.9s-2 1.1-2.8.3-.8-1.7.3-2.8 3.1-2.2 3.9-1.4Zm-9.2 9.2c.8.8-.3 2.8-1.4 3.9s-2 1.1-2.8.3-.8-1.7.3-2.8 3.1-2.2 3.9-1.4Z" stroke="currentColor" stroke-width="1.2" opacity="0.88"/>
+            </svg>
+          </div>
+          <div x-show="!sidebarCollapsed" class="min-w-0">
+            <div class="text-sm font-bold tracking-tight text-white truncate group-hover:text-amber-300 transition-colors">Tiểu Cúc</div>
+            <div class="text-[11px] font-medium text-[#9CA3B8] truncate">Discord Bot Console</div>
+          </div>
+        </a>
+
+        <button
+          type="button"
+          @click="toggleCollapse()"
+          class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#9CA3B8] hover:text-white hover:bg-cardHover transition-colors cursor-pointer"
+          :title="sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'"
+          aria-label="Thu gọn hoặc mở rộng thanh bên"
+        >
+          <i :data-lucide="sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'" class="w-4 h-4"></i>
+        </button>
+
+        <button
+          type="button"
+          @click="sidebarOpen = false"
+          class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#9CA3B8] hover:text-white hover:bg-cardHover transition-colors cursor-pointer"
+          aria-label="Đóng menu"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
       </div>
-      <div class="flex flex-wrap items-center gap-1 sm:gap-2 text-sm">
-        <a href="/" class="px-3 py-1.5 rounded-lg <%= active === 'dashboard' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Tổng quan</a>
-        <a href="/settings" class="px-3 py-1.5 rounded-lg <%= active === 'settings' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Cấu hình &amp; Mod</a>
-        <a href="/productivity" class="px-3 py-1.5 rounded-lg <%= active === 'productivity' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">Nhắc lịch &amp; To-do</a>
-        <a href="/ai-music" class="px-3 py-1.5 rounded-lg <%= active === 'ai-music' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800' %>">AI &amp; Nhạc</a>
-        <form method="POST" action="/logout" class="inline">
-          <button type="submit" class="px-3 py-1.5 rounded-lg text-rose-400 hover:bg-slate-800">Đăng xuất</button>
+
+      <!-- Navigation Links -->
+      <nav class="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+        <div x-show="!sidebarCollapsed" class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#7A8299]">
+          Quản trị
+        </div>
+
+        <a
+          href="/"
+          class="group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer <%= active === 'dashboard' ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-sm' : 'text-[#B5BCCD] hover:text-white hover:bg-cardHover border border-transparent' %>"
+          :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+          title="Tổng quan"
+        >
+          <% if (active === 'dashboard') { %>
+            <span class="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-amber-400" aria-hidden="true"></span>
+          <% } %>
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0 <%= active === 'dashboard' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
+          <span x-show="!sidebarCollapsed" class="truncate">Tổng quan</span>
+        </a>
+
+        <a
+          href="/settings"
+          class="group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer <%= active === 'settings' ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-sm' : 'text-[#B5BCCD] hover:text-white hover:bg-cardHover border border-transparent' %>"
+          :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+          title="Cấu hình & Auto-Mod"
+        >
+          <% if (active === 'settings') { %>
+            <span class="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-amber-400" aria-hidden="true"></span>
+          <% } %>
+          <i data-lucide="shield-check" class="w-4 h-4 shrink-0 <%= active === 'settings' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
+          <span x-show="!sidebarCollapsed" class="truncate">Cấu hình &amp; Mod</span>
+        </a>
+
+        <a
+          href="/productivity"
+          class="group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer <%= active === 'productivity' ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-sm' : 'text-[#B5BCCD] hover:text-white hover:bg-cardHover border border-transparent' %>"
+          :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+          title="Nhắc lịch & To-do"
+        >
+          <% if (active === 'productivity') { %>
+            <span class="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-amber-400" aria-hidden="true"></span>
+          <% } %>
+          <i data-lucide="calendar-check-2" class="w-4 h-4 shrink-0 <%= active === 'productivity' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
+          <span x-show="!sidebarCollapsed" class="truncate">Nhắc lịch &amp; To-do</span>
+        </a>
+
+        <a
+          href="/ai-music"
+          class="group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer <%= active === 'ai-music' ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-sm' : 'text-[#B5BCCD] hover:text-white hover:bg-cardHover border border-transparent' %>"
+          :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+          title="AI & Nhạc"
+        >
+          <% if (active === 'ai-music') { %>
+            <span class="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-amber-400" aria-hidden="true"></span>
+          <% } %>
+          <i data-lucide="sparkles" class="w-4 h-4 shrink-0 <%= active === 'ai-music' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
+          <span x-show="!sidebarCollapsed" class="truncate">AI &amp; Nhạc</span>
+        </a>
+      </nav>
+
+      <!-- Live Bot Telemetry Card & Logout -->
+      <div class="p-3 border-t border-borderc space-y-2.5 shrink-0 bg-[#121520]">
+        <div
+          class="rounded-xl bg-card/80 border border-borderc p-3 transition-all"
+          :class="sidebarCollapsed ? 'p-2 flex flex-col items-center gap-2' : ''"
+        >
+          <div class="flex items-center gap-2.5" :class="sidebarCollapsed ? 'justify-center' : ''">
+            <div class="relative shrink-0">
+              <template x-if="bot.avatarUrl">
+                <img :src="bot.avatarUrl" alt="Tiểu Cúc" class="w-8 h-8 rounded-full object-cover border border-amber-400/40" />
+              </template>
+              <template x-if="!bot.avatarUrl">
+                <div class="w-8 h-8 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-400 text-xs font-bold">
+                  TC
+                </div>
+              </template>
+              <span class="absolute -bottom-0.5 -right-0.5 flex h-3 w-3">
+                <span x-show="bot.online" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span :class="bot.online ? 'bg-emerald-400' : 'bg-rose-500'" class="relative inline-flex rounded-full h-3 w-3 border-2 border-[#1A1E2E]"></span>
+              </span>
+            </div>
+
+            <div x-show="!sidebarCollapsed" class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-white truncate" x-text="bot.tag || 'Tiểu Cúc'"></div>
+              <div class="flex items-center gap-1.5 text-[11px]" :class="bot.online ? 'text-emerald-400' : 'text-rose-400'">
+                <span x-text="bot.online ? 'Đang hoạt động' : 'Ngoại tuyến'"></span>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="!sidebarCollapsed" class="mt-2.5 pt-2.5 border-t border-borderc/80 grid grid-cols-2 gap-2 text-[11px]">
+            <div class="bg-inputBg rounded-lg px-2 py-1.5">
+              <div class="text-[#8C94AC]">Uptime</div>
+              <div class="font-mono font-semibold text-slate-200 mt-0.5 truncate" x-text="bot.online ? formatUptime(bot.uptimeSeconds) : '0m 0s'"></div>
+            </div>
+            <div class="bg-inputBg rounded-lg px-2 py-1.5">
+              <div class="text-[#8C94AC]">RAM</div>
+              <div class="font-mono font-semibold text-amber-300 mt-0.5 truncate" x-text="`${bot.memoryMb || 0} MB`"></div>
+            </div>
+          </div>
+        </div>
+
+        <form method="POST" action="/logout">
+          <button
+            type="submit"
+            :class="sidebarCollapsed ? 'justify-center px-0' : 'justify-start px-3'"
+            class="w-full flex items-center gap-2.5 py-2 rounded-xl text-sm font-medium text-rose-300 hover:text-rose-200 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition-colors cursor-pointer"
+            title="Đăng xuất"
+          >
+            <i data-lucide="log-out" class="w-4 h-4 shrink-0"></i>
+            <span x-show="!sidebarCollapsed">Đăng xuất</span>
+          </button>
         </form>
       </div>
-    </div>
-  </nav>
-  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-lg text-sm font-medium shadow-lg"></div>
-  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    </aside>
+
+    <!-- Main Column -->
+    <div
+      :class="sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-64'"
+      class="flex-1 flex flex-col min-w-0 transition-all duration-200"
+    >
+      <!-- Top Header -->
+      <header class="sticky top-0 z-30 h-16 bg-obsidian/85 backdrop-blur-md border-b border-borderc px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            @click="sidebarOpen = true"
+            class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl bg-card border border-borderc text-slate-200 hover:bg-cardHover transition-colors cursor-pointer"
+            aria-label="Mở menu điều hướng"
+          >
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 text-xs text-[#9CA3B8]">
+              <span class="hidden sm:inline">Tiểu Cúc</span>
+              <span class="hidden sm:inline text-[#565E78]">/</span>
+              <span class="text-amber-400 font-medium truncate"><%= title %></span>
+            </div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white truncate"><%= title %></h1>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-card border border-borderc text-xs">
+            <span class="relative flex h-2 w-2">
+              <span x-show="bot.online" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span :class="bot.online ? 'bg-emerald-400' : 'bg-rose-500'" class="relative inline-flex rounded-full h-2 w-2"></span>
+            </span>
+            <span class="font-medium" :class="bot.online ? 'text-emerald-300' : 'text-rose-300'" x-text="bot.online ? 'Online' : 'Offline'"></span>
+            <span class="text-[#4B536E]">|</span>
+            <span class="font-mono text-[#CBD2E3]" x-text="bot.online ? formatUptime(bot.uptimeSeconds) : '—'"></span>
+            <span class="text-[#4B536E]">|</span>
+            <span class="font-mono text-amber-300" x-text="`${bot.memoryMb || 0} MB`"></span>
+          </div>
+
+          <button
+            type="button"
+            @click="fetchStatus()"
+            :disabled="statusLoading"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-borderc text-xs font-medium text-slate-200 transition-colors cursor-pointer disabled:opacity-60"
+            title="Cập nhật trạng thái bot"
+          >
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="statusLoading ? 'animate-spin text-amber-400' : 'text-[#9CA3B8]'"></i>
+            <span class="hidden sm:inline">Đồng bộ</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Toast Container -->
+      <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+      <!-- Page Content -->
+      <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">

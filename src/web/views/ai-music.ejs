@@ -1,164 +1,428 @@
 <%- include('partials/nav') %>
 
-<h1 class="text-xl font-semibold">Cấu hình AI &amp; Điều khiển Nhạc</h1>
-
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="text-base font-semibold">Cấu hình AI &amp; Đổi Model</h2>
-    <button onclick="clearAiContext()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white">
-      Xóa bộ nhớ ngữ cảnh RAM (<span id="ctx-count">0</span> kênh)
-    </button>
-  </div>
-
-  <form id="ai-form" class="space-y-4 text-sm">
-    <label class="flex items-center gap-2.5 cursor-pointer">
-      <input id="ai_mention_enabled" type="checkbox" class="w-4 h-4 accent-indigo-500" />
-      <span>Bật tự động trả lời khi có người <code>@mention</code> bot</span>
-    </label>
-
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div>
-        <label class="block text-slate-300 mb-1">Nhà cung cấp AI (Provider)</label>
-        <select id="ai_provider" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700">
-          <option value="gemini">Google Gemini (mặc định)</option>
-          <option value="openai">OpenAI (GPT)</option>
-          <option value="deepseek">DeepSeek</option>
-          <option value="custom">Custom (OpenAI-Compatible URL)</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-slate-300 mb-1">Tên Model AI</label>
-        <input id="ai_model" type="text" maxlength="200" placeholder="vd: gemini-2.5-flash, gpt-4o-mini, deepseek-chat"
-          class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
-      </div>
-      <div>
-        <label class="block text-slate-300 mb-1">Base URL (bắt buộc nếu chọn Custom)</label>
-        <input id="ai_base_url" type="url" placeholder="https://api.openai.com/v1"
-          class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
-      </div>
-      <div>
-        <label class="block text-slate-300 mb-1">API Key riêng (<span id="api-key-status" class="text-xs text-slate-400">Chưa đặt</span>)</label>
-        <div class="flex gap-2">
-          <input id="ai_api_key" type="password" autocomplete="new-password" placeholder="Để trống nếu giữ nguyên hoặc dùng .env"
-            class="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
-          <button type="button" onclick="clearApiKey()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-rose-700 text-xs">Xóa key</button>
+<div x-data="aiMusicPage()" x-init="init()" class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+  <!-- AI CONFIGURATION (8 cols on xl) -->
+  <section class="xl:col-span-8 rounded-2xl bg-card border border-borderc p-5 sm:p-6 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-borderc">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+          <i data-lucide="bot" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-bold text-white">Nhân cách &amp; Model AI Tiểu Cúc</h2>
+          <p class="text-xs text-[#9CA3B8]">Điều chỉnh System Prompt, nhà cung cấp AI và quản lý bộ nhớ ngữ cảnh hội thoại.</p>
         </div>
       </div>
+
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-inputBg border border-borderc text-xs">
+        <i data-lucide="brain" class="w-3.5 h-3.5 text-indigo-400"></i>
+        <span class="text-[#9CA3B8]">RAM ngữ cảnh:</span>
+        <span class="font-mono font-semibold text-white" x-text="`${aiContextChannels} kênh`">0 kênh</span>
+      </span>
     </div>
 
-    <div>
-      <label class="block text-slate-300 mb-1">System Prompt (Tính cách &amp; vai trò của bot)</label>
-      <textarea id="ai_system_prompt" rows="4" maxlength="4000"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></textarea>
+    <form @submit.prevent="saveAi()" class="space-y-5">
+      <!-- Mention Toggle -->
+      <div class="flex items-center justify-between gap-4 rounded-xl bg-inputBg/80 border border-borderc px-4 py-3">
+        <div>
+          <div class="text-sm font-semibold text-white">Tự động trả lời khi @mention</div>
+          <div class="text-xs text-[#9CA3B8]">Cho phép Tiểu Cúc phản hồi ngay khi thành viên tag bot trong kênh chat.</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="form.ai_mention_enabled"
+          @click="form.ai_mention_enabled = !form.ai_mention_enabled"
+          :class="form.ai_mention_enabled ? 'bg-amber-500' : 'bg-[#2C324B]'"
+          class="relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer"
+        >
+          <span
+            :class="form.ai_mention_enabled ? 'translate-x-5' : 'translate-x-0'"
+            class="pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transition duration-200"
+          ></span>
+        </button>
+      </div>
+
+      <!-- Spacious System Prompt Editor -->
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <label for="ai_system_prompt" class="text-xs font-semibold uppercase tracking-wider text-[#9CA3B8]">
+            System Prompt (Tính cách của Tiểu Cúc)
+          </label>
+          <span class="font-mono text-[11px] text-[#8C94AC]" x-text="`${(form.ai_system_prompt || '').length} ký tự`"></span>
+        </div>
+        <textarea
+          id="ai_system_prompt"
+          rows="7"
+          x-model="form.ai_system_prompt"
+          placeholder="Mô tả tính cách, giọng điệu, vai trò và quy tắc xưng hô của Tiểu Cúc..."
+          class="w-full px-4 py-3 rounded-xl bg-inputBg border border-borderc text-sm leading-relaxed text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+        ></textarea>
+      </div>
+
+      <!-- Provider & Model Config -->
+      <div class="rounded-xl bg-inputBg/60 border border-borderc p-4 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[#CBD2E3]">Nhà cung cấp &amp; Model AI</h3>
+          <span
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium"
+            :class="hasApiKey ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-card text-[#9CA3B8] border border-borderc'"
+            x-text="hasApiKey ? 'Đã lưu API Key riêng' : 'Đang dùng API Key từ .env'"
+          ></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="ai_provider" class="block text-xs text-[#9CA3B8] mb-1.5">Provider</label>
+            <select
+              id="ai_provider"
+              x-model="form.ai_provider"
+              @change="applyProviderPreset()"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-card border border-borderc text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+            >
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI (GPT)</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="custom">Custom OpenAI-Compatible</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="ai_model" class="block text-xs text-[#9CA3B8] mb-1.5">Model ID</label>
+            <input
+              id="ai_model"
+              type="text"
+              x-model="form.ai_model"
+              placeholder="VD: gemini-2.5-flash"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-card border border-borderc text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- Quick Model Chips -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span class="text-[#8C94AC] mr-1">Gợi ý nhanh:</span>
+          <template x-for="preset in modelPresets" :key="preset.model">
+            <button
+              type="button"
+              @click="form.ai_provider = preset.provider; form.ai_model = preset.model; if (preset.baseUrl !== undefined) form.ai_base_url = preset.baseUrl;"
+              class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-borderc font-mono text-slate-200 hover:border-amber-400/50 transition-colors cursor-pointer"
+              x-text="preset.model"
+            ></button>
+          </template>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="ai_base_url" class="block text-xs text-[#9CA3B8] mb-1.5">Base URL (tùy chọn)</label>
+            <input
+              id="ai_base_url"
+              type="url"
+              x-model="form.ai_base_url"
+              placeholder="https://api.openai.com/v1"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-card border border-borderc text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label for="ai_api_key" class="block text-xs text-[#9CA3B8] mb-1.5">API Key mới (để trống nếu giữ nguyên)</label>
+            <div class="relative">
+              <input
+                id="ai_api_key"
+                :type="showKey ? 'text' : 'password'"
+                x-model="form.ai_api_key"
+                autocomplete="off"
+                placeholder="Nhập API key mới..."
+                class="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-card border border-borderc text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                @click="showKey = !showKey; refreshIcons()"
+                class="absolute inset-y-0 right-0 pr-3 flex items-center text-[#8C94AC] hover:text-amber-300 cursor-pointer"
+                aria-label="Hiện hoặc ẩn API Key"
+              >
+                <i :data-lucide="showKey ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <label class="inline-flex items-center gap-2 text-xs text-[#9CA3B8] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            x-model="form.clear_ai_api_key"
+            class="w-4 h-4 rounded bg-card border-borderc text-amber-500 focus:ring-amber-400"
+          />
+          <span>Xóa API Key đã lưu trong database (quay về dùng khóa mặc định trong <code>.env</code>)</span>
+        </label>
+      </div>
+
+      <!-- AI Action Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-borderc/70">
+        <button
+          type="button"
+          @click="clearContext()"
+          :disabled="clearingCtx"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-inputBg hover:bg-rose-500/15 border border-borderc hover:border-rose-500/40 text-xs sm:text-sm font-semibold text-rose-300 transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <i :data-lucide="clearingCtx ? 'loader-2' : 'eraser'" class="w-4 h-4" :class="clearingCtx ? 'animate-spin' : ''"></i>
+          <span x-text="clearingCtx ? 'Đang xóa RAM...' : 'Xóa bộ nhớ ngữ cảnh RAM'"></span>
+        </button>
+
+        <button
+          type="submit"
+          :disabled="savingAi"
+          class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-sm font-semibold shadow-lg shadow-amber-500/15 transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <i :data-lucide="savingAi ? 'loader-2' : 'save'" class="w-4 h-4" :class="savingAi ? 'animate-spin' : ''"></i>
+          <span x-text="savingAi ? 'Đang lưu...' : 'Lưu cấu hình AI'"></span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <!-- NOW PLAYING MUSIC CARD (4 cols on xl) -->
+  <section class="xl:col-span-4 rounded-2xl bg-card border border-borderc p-5 sm:p-6 space-y-5">
+    <div class="flex items-center justify-between gap-2 pb-4 border-b border-borderc">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
+          <i data-lucide="music-2" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-bold text-white">Now Playing</h2>
+          <p class="text-xs text-[#9CA3B8]">Trình phát nhạc Voice Channel</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        @click="refreshMusic()"
+        class="p-2 rounded-xl bg-inputBg hover:bg-cardHover border border-borderc text-[#9CA3B8] hover:text-white transition-colors cursor-pointer"
+        title="Cập nhật bài đang phát"
+      >
+        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+      </button>
     </div>
 
-    <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
-      Lưu cấu hình AI
-    </button>
-  </form>
-</section>
+    <!-- Active Track State -->
+    <template x-if="music">
+      <div class="space-y-4">
+        <div class="rounded-2xl bg-gradient-to-br from-indigo-500/15 via-inputBg to-amber-500/10 border border-indigo-400/30 p-4 space-y-3">
+          <div class="flex items-center gap-3.5">
+            <template x-if="music.thumbnail">
+              <img :src="music.thumbnail" alt="Ảnh bìa bài hát" class="w-16 h-16 rounded-xl object-cover border border-borderc shrink-0" />
+            </template>
+            <template x-if="!music.thumbnail">
+              <div class="w-16 h-16 rounded-xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center text-indigo-300 shrink-0">
+                <i data-lucide="disc-3" class="w-8 h-8 animate-spin" style="animation-duration: 7s;"></i>
+              </div>
+            </template>
 
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <h2 class="text-base font-semibold">Trình phát nhạc Voice Channel</h2>
-    <p id="music-status" class="text-sm text-slate-400 mt-1">Đang kiểm tra...</p>
-  </div>
-  <button id="stop-music-btn" onclick="stopMusic()" class="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-sm font-medium text-white">
-    Dừng phát nhạc &amp; Rời phòng
-  </button>
-</section>
+            <div class="min-w-0 flex-1 space-y-1">
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Đang phát</span>
+              </span>
+              <h3 class="text-sm font-bold text-white leading-snug line-clamp-2" x-text="music.title"></h3>
+              <p x-show="music.author" class="text-xs text-[#9CA3B8] truncate" x-text="music.author"></p>
+            </div>
+          </div>
 
-</main>
-<script src="/app.js"></script>
+          <div class="pt-3 border-t border-borderc/80 flex items-center justify-between text-xs">
+            <span class="font-mono text-amber-300" x-text="`Thời lượng: ${music.duration || '—'}`"></span>
+            <span class="font-mono text-[#CBD2E3]" x-text="`Hàng chờ: ${music.upcomingCount ?? 0} bài`"></span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            @click="skipMusic()"
+            :disabled="musicBusy"
+            class="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <i :data-lucide="musicBusy === 'skip' ? 'loader-2' : 'skip-forward'" class="w-4 h-4" :class="musicBusy === 'skip' ? 'animate-spin' : ''"></i>
+            <span>Skip bài</span>
+          </button>
+
+          <button
+            type="button"
+            @click="stopMusic()"
+            :disabled="musicBusy"
+            class="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <i :data-lucide="musicBusy === 'stop' ? 'loader-2' : 'square'" class="w-4 h-4" :class="musicBusy === 'stop' ? 'animate-spin' : ''"></i>
+            <span>Dừng phát</span>
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <!-- Idle State -->
+    <template x-if="!music">
+      <div class="rounded-2xl bg-inputBg/70 border border-dashed border-borderc p-8 text-center space-y-3">
+        <div class="w-12 h-12 rounded-2xl bg-card border border-borderc mx-auto flex items-center justify-center text-[#7A8299]">
+          <i data-lucide="headphones" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <div class="text-sm font-semibold text-slate-200">Chưa có bài nhạc nào đang phát</div>
+          <p class="text-xs text-[#8C94AC] mt-1">Gõ lệnh <code class="font-mono text-amber-300">/play</code> trên Discord để phát nhạc cùng Tiểu Cúc.</p>
+        </div>
+      </div>
+    </template>
+  </section>
+</div>
+
 <script>
-  const MODEL_HINTS = {
-    gemini: 'gemini-2.5-flash',
-    openai: 'gpt-4o-mini',
-    deepseek: 'deepseek-chat',
-    custom: 'model-name',
-  };
+  function aiMusicPage() {
+    return {
+      aiContextChannels: 0,
+      hasApiKey: false,
+      showKey: false,
+      savingAi: false,
+      clearingCtx: false,
+      musicBusy: null,
+      music: null,
+      form: {
+        ai_mention_enabled: true,
+        ai_system_prompt: '',
+        ai_provider: 'gemini',
+        ai_model: 'gemini-2.5-flash',
+        ai_base_url: '',
+        ai_api_key: '',
+        clear_ai_api_key: false,
+      },
+      modelPresets: [
+        { provider: 'gemini', model: 'gemini-2.5-flash', baseUrl: '' },
+        { provider: 'openai', model: 'gpt-4o-mini', baseUrl: '' },
+        { provider: 'deepseek', model: 'deepseek-chat', baseUrl: '' },
+      ],
 
-  document.getElementById('ai_provider').addEventListener('change', (e) => {
-    const modelInput = document.getElementById('ai_model');
-    modelInput.placeholder = `vd: ${MODEL_HINTS[e.target.value] || 'model-name'}`;
-  });
+      async init() {
+        await Promise.all([this.loadSettings(), this.refreshMusic()]);
+        window.addEventListener('bot:status-updated', (e) => {
+          if (e.detail) {
+            this.aiContextChannels = e.detail.aiContextChannels ?? 0;
+            this.music = e.detail.music || null;
+            refreshIcons();
+          }
+        });
+        refreshIcons();
+      },
 
-  async function loadAiMusic() {
-    const [{ settings }, status] = await Promise.all([apiFetch('/api/settings'), apiFetch('/api/bot-status')]);
-    document.getElementById('ai_mention_enabled').checked = settings.ai_mention_enabled;
-    document.getElementById('ai_provider').value = settings.ai_provider;
-    document.getElementById('ai_model').value = settings.ai_model;
-    document.getElementById('ai_base_url').value = settings.ai_base_url;
-    document.getElementById('ai_system_prompt').value = settings.ai_system_prompt;
-    document.getElementById('api-key-status').textContent = settings.has_ai_api_key ? 'Đã lưu key riêng' : 'Dùng .env / Chưa đặt';
-    document.getElementById('ctx-count').textContent = status.aiContextChannels;
+      applyProviderPreset() {
+        const defaults = {
+          gemini: 'gemini-2.5-flash',
+          openai: 'gpt-4o-mini',
+          deepseek: 'deepseek-chat',
+        };
+        if (!this.form.ai_model && defaults[this.form.ai_provider]) {
+          this.form.ai_model = defaults[this.form.ai_provider];
+        }
+      },
 
-    const musicEl = document.getElementById('music-status');
-    const stopBtn = document.getElementById('stop-music-btn');
-    if (status.music) {
-      musicEl.textContent = `🎶 Đang phát: ${status.music.title} (${status.music.duration}) · Chờ: ${status.music.upcomingCount} bài`;
-      stopBtn.disabled = false;
-      stopBtn.classList.remove('opacity-50');
-    } else {
-      musicEl.textContent = 'Hiện không có bài hát nào đang phát.';
-      stopBtn.disabled = true;
-      stopBtn.classList.add('opacity-50');
-    }
+      async loadSettings() {
+        try {
+          const data = await apiFetch('/api/settings');
+          const s = data.settings || {};
+          this.form.ai_mention_enabled = Boolean(s.ai_mention_enabled);
+          this.form.ai_system_prompt = s.ai_system_prompt || '';
+          this.form.ai_provider = s.ai_provider || 'gemini';
+          this.form.ai_model = s.ai_model || '';
+          this.form.ai_base_url = s.ai_base_url || '';
+          this.hasApiKey = Boolean(s.has_ai_api_key);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+
+      async refreshMusic() {
+        try {
+          const data = await apiFetch('/api/bot-status');
+          this.aiContextChannels = data.aiContextChannels ?? 0;
+          this.music = data.music || null;
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          refreshIcons();
+        }
+      },
+
+      async saveAi() {
+        this.savingAi = true;
+        try {
+          const payload = {
+            ai_mention_enabled: this.form.ai_mention_enabled,
+            ai_system_prompt: this.form.ai_system_prompt,
+            ai_provider: this.form.ai_provider,
+            ai_model: this.form.ai_model.trim() || null,
+            ai_base_url: this.form.ai_base_url.trim() || null,
+          };
+          if (this.form.ai_api_key.trim()) payload.ai_api_key = this.form.ai_api_key.trim();
+          if (this.form.clear_ai_api_key) payload.clear_ai_api_key = true;
+
+          await apiFetch('/api/settings', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          });
+          this.form.ai_api_key = '';
+          this.form.clear_ai_api_key = false;
+          showToast('Đã lưu cấu hình AI Tiểu Cúc');
+          await this.loadSettings();
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.savingAi = false;
+          refreshIcons();
+        }
+      },
+
+      async clearContext() {
+        this.clearingCtx = true;
+        try {
+          const res = await apiFetch('/api/ai/clear-context', { method: 'POST' });
+          showToast(`Đã xóa ngữ cảnh RAM của ${res.clearedChannels} kênh`);
+          await this.refreshMusic();
+          window.dispatchEvent(new CustomEvent('bot:refresh-status'));
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.clearingCtx = false;
+          refreshIcons();
+        }
+      },
+
+      async skipMusic() {
+        this.musicBusy = 'skip';
+        try {
+          const res = await apiFetch('/api/music/skip', { method: 'POST' });
+          showToast(res.skipped ? `Đã bỏ qua: ${res.title}` : 'Không có bài nào đang phát', res.skipped ? 'success' : 'info');
+          setTimeout(() => this.refreshMusic(), 450);
+          window.dispatchEvent(new CustomEvent('bot:refresh-status'));
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.musicBusy = null;
+          refreshIcons();
+        }
+      },
+
+      async stopMusic() {
+        this.musicBusy = 'stop';
+        try {
+          const res = await apiFetch('/api/music/stop', { method: 'POST' });
+          showToast(res.stopped ? 'Đã dừng phát nhạc' : 'Hiện không có nhạc đang phát', res.stopped ? 'success' : 'info');
+          await this.refreshMusic();
+          window.dispatchEvent(new CustomEvent('bot:refresh-status'));
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.musicBusy = null;
+          refreshIcons();
+        }
+      },
+    };
   }
-
-  document.getElementById('ai-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        ai_mention_enabled: document.getElementById('ai_mention_enabled').checked,
-        ai_provider: document.getElementById('ai_provider').value,
-        ai_model: document.getElementById('ai_model').value,
-        ai_base_url: document.getElementById('ai_base_url').value,
-        ai_system_prompt: document.getElementById('ai_system_prompt').value,
-      };
-      const keyVal = document.getElementById('ai_api_key').value.trim();
-      if (keyVal) payload.ai_api_key = keyVal;
-
-      await apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
-      document.getElementById('ai_api_key').value = '';
-      showToast('Đã lưu cấu hình AI');
-      loadAiMusic();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  async function clearApiKey() {
-    try {
-      await apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify({ clear_ai_api_key: true }) });
-      showToast('Đã xóa API Key riêng');
-      loadAiMusic();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  async function clearAiContext() {
-    try {
-      const res = await apiFetch('/api/ai/clear-context', { method: 'POST' });
-      showToast(`Đã xóa ngữ cảnh của ${res.clearedChannels} kênh`);
-      loadAiMusic();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  async function stopMusic() {
-    try {
-      const res = await apiFetch('/api/music/stop', { method: 'POST' });
-      showToast(res.stopped ? 'Đã dừng phát nhạc' : 'Bot không đang phát nhạc');
-      loadAiMusic();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  loadAiMusic().catch((e) => showToast(e.message, true));
 </script>
-</body>
-</html>
+
+<%- include('partials/footer') %>

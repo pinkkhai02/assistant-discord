@@ -66,6 +66,25 @@ test('Express dashboard blocks unauthenticated API/pages and grants cookie sessi
     assert.equal(authedApi.status, 200);
     const body = await authedApi.json();
     assert.equal(body.online, false);
+    assert.ok('cpuSeconds' in body);
+    assert.ok('heapMb' in body);
+
+    const skipRes = await fetch(`${base}/api/music/skip`, { method: 'POST', headers: { Cookie: cookie } });
+    assert.equal(skipRes.status, 200);
+    assert.deepEqual(await skipRes.json(), { skipped: false, title: null });
+
+    for (const [route, marker] of [
+      ['/login', 'Tiểu Cúc Dashboard'],
+      ['/', 'Bảng xếp hạng Top 10 XP'],
+      ['/settings', 'Cấu hình Chào mừng'],
+      ['/productivity', 'Nhắc lịch (Reminders)'],
+      ['/ai-music', 'Now Playing'],
+    ]) {
+      const pageRes = await fetch(`${base}${route}`, { headers: { Cookie: cookie } });
+      assert.equal(pageRes.status, 200, `Expected 200 for ${route}`);
+      const html = await pageRes.text();
+      assert.ok(html.includes(marker), `Expected "${marker}" in ${route}`);
+    }
 
     // Ensure ai_api_key is masked on GET /api/settings
     await fetch(`${base}/api/settings`, {

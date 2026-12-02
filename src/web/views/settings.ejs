@@ -1,172 +1,478 @@
 <%- include('partials/nav') %>
 
-<h1 class="text-xl font-semibold">Cấu hình Server &amp; Auto-Mod</h1>
-
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-  <div class="flex items-center justify-between">
-    <h2 class="text-base font-semibold">Chào mừng thành viên &amp; Timeout mặc định</h2>
-    <span id="guild-online-badge" class="text-xs text-slate-400"></span>
-  </div>
-  <form id="settings-form" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-    <div>
-      <label class="block text-slate-300 mb-1">Kênh chào mừng (Text Channel)</label>
-      <select id="welcome_channel_id" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></select>
-    </div>
-    <div>
-      <label class="block text-slate-300 mb-1">Role tự động cấp</label>
-      <select id="default_role_id" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></select>
-    </div>
-    <div class="sm:col-span-2">
-      <label class="block text-slate-300 mb-1">Nội dung tin nhắn chào mừng (hỗ trợ <code>{user}</code>, <code>{server}</code>)</label>
-      <textarea id="welcome_message" rows="2" maxlength="1000"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></textarea>
-    </div>
-    <div>
-      <label class="block text-slate-300 mb-1">Thời gian Timeout mặc định (phút, mốc lần 3)</label>
-      <input id="default_timeout_minutes" type="number" min="1" max="40320"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700" />
-    </div>
-    <div class="flex items-end">
-      <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
-        Lưu cấu hình
-      </button>
-    </div>
-  </form>
-</section>
-
-<section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-    <h2 class="text-base font-semibold">Danh sách từ cấm (<span id="bw-count">0</span>)</h2>
-    <form id="badword-form" class="flex gap-2">
-      <input id="bw-input" type="text" maxlength="100" required placeholder="Nhập từ/cụm từ cần chặn..."
-        class="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-      <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Thêm</button>
-    </form>
-    <div id="badwords-list" class="max-h-72 overflow-y-auto divide-y divide-slate-800 text-sm"></div>
+<div x-data="settingsPage()" x-init="init()" class="space-y-6">
+  <!-- Offline Warning Banner -->
+  <div
+    x-cloak
+    x-show="loaded && !guildOnline"
+    class="flex items-start gap-3 rounded-2xl bg-amber-500/10 border border-amber-400/35 px-4 py-3 text-sm text-amber-200"
+  >
+    <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+    <span>Bot chưa kết nối xong tới Discord Guild. Danh sách kênh và role sẽ hiển thị đầy đủ khi bot Online.</span>
   </div>
 
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-    <h2 class="text-base font-semibold">Cảnh báo vi phạm (user_warnings)</h2>
-    <div id="warnings-list" class="max-h-80 overflow-y-auto divide-y divide-slate-800 text-sm"></div>
+  <!-- Tab Switcher -->
+  <div class="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-surface border border-borderc w-fit max-w-full">
+    <button
+      type="button"
+      @click="tab = 'welcome'; refreshIcons()"
+      :class="tab === 'welcome' ? 'bg-amber-500 text-[#11131C] shadow' : 'text-[#CBD2E3] hover:text-white hover:bg-cardHover'"
+      class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer"
+    >
+      <i data-lucide="sparkles" class="w-4 h-4"></i>
+      <span>Chào mừng &amp; Timeout</span>
+    </button>
+
+    <button
+      type="button"
+      @click="tab = 'badwords'; refreshIcons()"
+      :class="tab === 'badwords' ? 'bg-amber-500 text-[#11131C] shadow' : 'text-[#CBD2E3] hover:text-white hover:bg-cardHover'"
+      class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer"
+    >
+      <i data-lucide="shield-ban" class="w-4 h-4"></i>
+      <span>Từ cấm</span>
+      <span
+        class="px-1.5 py-0.5 rounded-md font-mono text-[11px]"
+        :class="tab === 'badwords' ? 'bg-[#11131C]/20 text-[#11131C]' : 'bg-card text-amber-300'"
+        x-text="badwords.length"
+      >0</span>
+    </button>
+
+    <button
+      type="button"
+      @click="tab = 'warnings'; refreshIcons()"
+      :class="tab === 'warnings' ? 'bg-amber-500 text-[#11131C] shadow' : 'text-[#CBD2E3] hover:text-white hover:bg-cardHover'"
+      class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer"
+    >
+      <i data-lucide="user-x" class="w-4 h-4"></i>
+      <span>Lịch sử cảnh cáo</span>
+      <span
+        class="px-1.5 py-0.5 rounded-md font-mono text-[11px]"
+        :class="tab === 'warnings' ? 'bg-[#11131C]/20 text-[#11131C]' : 'bg-card text-rose-300'"
+        x-text="warnings.length"
+      >0</span>
+    </button>
   </div>
-</section>
 
-</main>
-<script src="/app.js"></script>
-<script>
-  async function loadSettings() {
-    const data = await apiFetch('/api/settings');
-    document.getElementById('guild-online-badge').textContent = data.guildOnline ? 'Đã đồng bộ kênh/role từ Discord' : 'Bot đang Offline (dùng ID hiện có)';
-
-    const chSel = document.getElementById('welcome_channel_id');
-    chSel.innerHTML = '<option value="">-- Không chọn --</option>' +
-      data.channels.map((c) => `<option value="${escHtml(c.id)}">#${escHtml(c.name)}</option>`).join('');
-    chSel.value = data.settings.welcome_channel_id;
-
-    const roleSel = document.getElementById('default_role_id');
-    roleSel.innerHTML = '<option value="">-- Không chọn --</option>' +
-      data.roles.map((r) => `<option value="${escHtml(r.id)}">@${escHtml(r.name)}</option>`).join('');
-    roleSel.value = data.settings.default_role_id;
-
-    document.getElementById('welcome_message').value = data.settings.welcome_message;
-    document.getElementById('default_timeout_minutes').value = data.settings.default_timeout_minutes;
-  }
-
-  async function loadBadWords() {
-    const { items } = await apiFetch('/api/badwords');
-    document.getElementById('bw-count').textContent = items.length;
-    const el = document.getElementById('badwords-list');
-    if (!items.length) {
-      el.innerHTML = '<p class="py-4 text-slate-500 text-center">Chưa có từ cấm nào.</p>';
-      return;
-    }
-    el.innerHTML = items.map((w) => `
-      <div class="py-2 flex items-center justify-between gap-2">
-        <div>
-          <span class="font-medium">${escHtml(w.word)}</span>
-          <span class="text-xs text-slate-500 ml-1">(${escHtml(w.normalized_word)})</span>
-        </div>
-        <button onclick="deleteBadWord(${w.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-700 text-xs">Xóa</button>
+  <!-- TAB 1: Welcome & Default Timeout -->
+  <section x-show="tab === 'welcome'" class="rounded-2xl bg-card border border-borderc p-5 sm:p-6 space-y-5">
+    <div class="flex items-center gap-3 pb-4 border-b border-borderc">
+      <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+        <i data-lucide="door-open" class="w-4 h-4"></i>
       </div>
-    `).join('');
-  }
+      <div>
+        <h2 class="text-base font-bold text-white">Cấu hình Chào mừng &amp; Auto-Mod</h2>
+        <p class="text-xs text-[#9CA3B8]">Thiết lập kênh chào thành viên mới, role tự động cấp và thời gian timeout mặc định.</p>
+      </div>
+    </div>
 
-  async function loadWarnings() {
-    const { items } = await apiFetch('/api/warnings');
-    const el = document.getElementById('warnings-list');
-    if (!items.length) {
-      el.innerHTML = '<p class="py-4 text-slate-500 text-center">Không có thành viên nào bị cảnh cáo.</p>';
-      return;
-    }
-    el.innerHTML = items.map((w) => `
-      <div class="py-2.5 flex items-center justify-between gap-2">
+    <form @submit.prevent="saveWelcome()" class="space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-          <div class="font-medium">${escHtml(w.username)}</div>
-          <div class="text-xs text-slate-400">
-            Vi phạm: <strong class="text-amber-400">${w.warn_count} lần</strong>
-            ${w.timed_out_until ? `· Timeout tới ${new Date(w.timed_out_until).toLocaleString('vi-VN')}` : ''}
+          <label for="welcome_channel_id" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-2">
+            Kênh gửi lời chào
+          </label>
+          <select
+            id="welcome_channel_id"
+            x-model="form.welcome_channel_id"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+          >
+            <option value="">-- Không bật chào mừng --</option>
+            <template x-for="c in channels" :key="c.id">
+              <option :value="c.id" x-text="`#${c.name}`"></option>
+            </template>
+          </select>
+        </div>
+
+        <div>
+          <label for="default_role_id" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-2">
+            Role tự động cấp
+          </label>
+          <select
+            id="default_role_id"
+            x-model="form.default_role_id"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+          >
+            <option value="">-- Không tự cấp role --</option>
+            <template x-for="r in roles" :key="r.id">
+              <option :value="r.id" x-text="`@${r.name}`"></option>
+            </template>
+          </select>
+        </div>
+
+        <div>
+          <label for="default_timeout_minutes" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-2">
+            Timeout mặc định (phút)
+          </label>
+          <input
+            id="default_timeout_minutes"
+            type="number"
+            min="1"
+            max="40320"
+            x-model.number="form.default_timeout_minutes"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm font-mono text-slate-100 focus:border-amber-400 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <label for="welcome_message" class="text-xs font-semibold uppercase tracking-wider text-[#9CA3B8]">
+            Nội dung tin nhắn chào mừng
+          </label>
+          <div class="flex items-center gap-1.5 text-[11px]">
+            <span class="text-[#8C94AC]">Chèn nhanh:</span>
+            <button
+              type="button"
+              @click="insertToken('{user}')"
+              class="px-2 py-0.5 rounded-md bg-inputBg hover:bg-cardHover border border-borderc font-mono text-amber-300 cursor-pointer transition-colors"
+            >
+              {user}
+            </button>
+            <button
+              type="button"
+              @click="insertToken('{server}')"
+              class="px-2 py-0.5 rounded-md bg-inputBg hover:bg-cardHover border border-borderc font-mono text-indigo-300 cursor-pointer transition-colors"
+            >
+              {server}
+            </button>
           </div>
         </div>
-        <button onclick="clearWarning('${escHtml(w.user_id)}')"
-          class="px-2.5 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs whitespace-nowrap">
-          Xóa cảnh cáo / Gỡ Timeout
+        <textarea
+          id="welcome_message"
+          rows="3"
+          x-model="form.welcome_message"
+          placeholder="Chào mừng {user} đã gia nhập {server}!"
+          class="w-full px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+        ></textarea>
+      </div>
+
+      <div class="flex items-center justify-end pt-2 border-t border-borderc/70">
+        <button
+          type="submit"
+          :disabled="savingWelcome"
+          class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-sm font-semibold shadow-lg shadow-amber-500/15 transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <i :data-lucide="savingWelcome ? 'loader-2' : 'save'" class="w-4 h-4" :class="savingWelcome ? 'animate-spin' : ''"></i>
+          <span x-text="savingWelcome ? 'Đang lưu...' : 'Lưu cài đặt Chào mừng'"></span>
         </button>
       </div>
-    `).join('');
+    </form>
+  </section>
+
+  <!-- TAB 2: Banned Words (Tag/Chip Manager) -->
+  <section x-cloak x-show="tab === 'badwords'" class="rounded-2xl bg-card border border-borderc p-5 sm:p-6 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-borderc">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-bold text-white">Danh sách Từ cấm (Auto-Mod)</h2>
+          <p class="text-xs text-[#9CA3B8]">Từ khóa tự động chuẩn hóa tiếng Việt/teencode qua textNormalizer khi lưu.</p>
+        </div>
+      </div>
+
+      <div class="relative w-full sm:w-64">
+        <i data-lucide="search" class="w-4 h-4 text-[#7A8299] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input
+          type="search"
+          x-model="wordSearch"
+          placeholder="Lọc nhanh từ cấm..."
+          class="w-full pl-9 pr-3 py-2 rounded-xl bg-inputBg border border-borderc text-xs text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+        />
+      </div>
+    </div>
+
+    <form @submit.prevent="addWord()" class="flex flex-col sm:flex-row gap-2.5">
+      <input
+        type="text"
+        x-model="newWord"
+        placeholder="Nhập từ hoặc cụm từ cấm mới..."
+        class="flex-1 px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+      />
+      <button
+        type="submit"
+        :disabled="addingWord"
+        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+      >
+        <i :data-lucide="addingWord ? 'loader-2' : 'plus'" class="w-4 h-4" :class="addingWord ? 'animate-spin' : ''"></i>
+        <span x-text="addingWord ? 'Đang thêm...' : 'Thêm từ cấm'"></span>
+      </button>
+    </form>
+
+    <!-- Chips Grid -->
+    <div class="min-h-[120px] rounded-xl bg-inputBg/70 border border-borderc p-4">
+      <template x-if="filteredBadwords.length === 0">
+        <div class="py-8 text-center text-sm text-[#8C94AC]">
+          <span x-text="badwords.length === 0 ? 'Chưa có từ cấm nào trong danh sách.' : 'Không tìm thấy từ khóa phù hợp.'"></span>
+        </div>
+      </template>
+
+      <div class="flex flex-wrap gap-2" x-show="filteredBadwords.length > 0">
+        <template x-for="item in filteredBadwords" :key="item.id">
+          <span
+            class="group inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full bg-card border border-borderc hover:border-rose-400/45 text-xs transition-colors"
+            :title="`Chuẩn hóa: ${item.normalized_word}`"
+          >
+            <span class="font-medium text-slate-100" x-text="item.word"></span>
+            <span
+              x-show="item.normalized_word && item.normalized_word !== item.word"
+              class="font-mono text-[10px] text-[#8C94AC] bg-inputBg px-1.5 py-0.5 rounded"
+              x-text="item.normalized_word"
+            ></span>
+            <button
+              type="button"
+              @click="removeWord(item.id)"
+              :disabled="deletingWordId === item.id"
+              class="w-5 h-5 rounded-full inline-flex items-center justify-center text-[#9CA3B8] hover:text-white hover:bg-rose-600 transition-colors cursor-pointer disabled:opacity-50"
+              :aria-label="`Xóa từ ${item.word}`"
+            >
+              <i :data-lucide="deletingWordId === item.id ? 'loader-2' : 'x'" class="w-3 h-3" :class="deletingWordId === item.id ? 'animate-spin' : ''"></i>
+            </button>
+          </span>
+        </template>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: User Warnings History -->
+  <section x-cloak x-show="tab === 'warnings'" class="rounded-2xl bg-card border border-borderc overflow-hidden">
+    <div class="px-5 py-4 border-b border-borderc flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+          <i data-lucide="history" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-bold text-white">Cảnh cáo vi phạm (user_warnings)</h2>
+          <p class="text-xs text-[#9CA3B8]">Theo dõi số lần vi phạm từ cấm và gỡ Timeout trực tiếp cho thành viên.</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        @click="loadWarnings()"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-inputBg hover:bg-cardHover border border-borderc text-xs font-medium text-slate-200 cursor-pointer"
+      >
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-amber-400"></i>
+        <span>Tải lại</span>
+      </button>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead class="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3B8] bg-[#151824]/70 border-b border-borderc">
+          <tr>
+            <th class="py-3 pl-5 pr-3">Thành viên</th>
+            <th class="py-3 px-3">Số cảnh cáo</th>
+            <th class="py-3 px-3">Trạng thái Timeout</th>
+            <th class="py-3 px-3">Cập nhật</th>
+            <th class="py-3 pl-3 pr-5 text-right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-borderc/70">
+          <template x-if="warnings.length === 0">
+            <tr>
+              <td colspan="5" class="py-10 text-center text-sm text-[#8C94AC]">
+                Không có thành viên nào đang bị ghi nhận cảnh cáo.
+              </td>
+            </tr>
+          </template>
+
+          <template x-for="w in warnings" :key="w.user_id">
+            <tr class="hover:bg-cardHover/50 transition-colors">
+              <td class="py-3.5 pl-5 pr-3">
+                <div class="font-semibold text-white" x-text="w.username"></div>
+                <div class="text-[11px] font-mono text-[#8C94AC]" x-text="w.user_id"></div>
+              </td>
+              <td class="py-3.5 px-3">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 font-mono text-xs font-bold" x-text="`${w.warn_count} lần`"></span>
+              </td>
+              <td class="py-3.5 px-3 text-xs">
+                <template x-if="w.timed_out_until">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-300 font-medium">
+                    <i data-lucide="clock" class="w-3 h-3"></i>
+                    <span x-text="`Đến ${fmtDate(w.timed_out_until)}`"></span>
+                  </span>
+                </template>
+                <template x-if="!w.timed_out_until">
+                  <span class="text-[#8C94AC]">Không bị timeout</span>
+                </template>
+              </td>
+              <td class="py-3.5 px-3 text-xs text-[#9CA3B8]" x-text="fmtDate(w.updated_at)"></td>
+              <td class="py-3.5 pl-3 pr-5 text-right">
+                <button
+                  type="button"
+                  @click="clearWarning(w.user_id)"
+                  :disabled="clearingUserId === w.user_id"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <i :data-lucide="clearingUserId === w.user_id ? 'loader-2' : 'shield-check'" class="w-3.5 h-3.5" :class="clearingUserId === w.user_id ? 'animate-spin' : ''"></i>
+                  <span>Xóa cảnh cáo / Gỡ Timeout</span>
+                </button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+  function settingsPage() {
+    return {
+      tab: 'welcome',
+      loaded: false,
+      guildOnline: true,
+      channels: [],
+      roles: [],
+      badwords: [],
+      warnings: [],
+      wordSearch: '',
+      newWord: '',
+      savingWelcome: false,
+      addingWord: false,
+      deletingWordId: null,
+      clearingUserId: null,
+      form: {
+        welcome_channel_id: '',
+        default_role_id: '',
+        default_timeout_minutes: 5,
+        welcome_message: '',
+      },
+
+      get filteredBadwords() {
+        const q = this.wordSearch.trim().toLowerCase();
+        if (!q) return this.badwords;
+        return this.badwords.filter(
+          (b) => (b.word || '').toLowerCase().includes(q) || (b.normalized_word || '').toLowerCase().includes(q),
+        );
+      },
+
+      async init() {
+        await Promise.all([this.loadSettings(), this.loadBadwords(), this.loadWarnings()]);
+        this.loaded = true;
+        refreshIcons();
+      },
+
+      async loadSettings() {
+        try {
+          const data = await apiFetch('/api/settings');
+          this.guildOnline = Boolean(data.guildOnline);
+          this.channels = data.channels || [];
+          this.roles = data.roles || [];
+          const s = data.settings || {};
+          this.form.welcome_channel_id = s.welcome_channel_id || '';
+          this.form.default_role_id = s.default_role_id || '';
+          this.form.default_timeout_minutes = s.default_timeout_minutes || 5;
+          this.form.welcome_message = s.welcome_message || '';
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+
+      insertToken(token) {
+        const cur = this.form.welcome_message || '';
+        const sep = cur && !cur.endsWith(' ') ? ' ' : '';
+        this.form.welcome_message = `${cur}${sep}${token}`;
+      },
+
+      async saveWelcome() {
+        this.savingWelcome = true;
+        try {
+          await apiFetch('/api/settings', {
+            method: 'PUT',
+            body: JSON.stringify({
+              welcome_channel_id: this.form.welcome_channel_id || null,
+              default_role_id: this.form.default_role_id || null,
+              default_timeout_minutes: Number(this.form.default_timeout_minutes) || 5,
+              welcome_message: this.form.welcome_message.trim(),
+            }),
+          });
+          showToast('Đã lưu cài đặt Chào mừng & Timeout');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.savingWelcome = false;
+          refreshIcons();
+        }
+      },
+
+      async loadBadwords() {
+        try {
+          const data = await apiFetch('/api/badwords');
+          this.badwords = data.items || [];
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          refreshIcons();
+        }
+      },
+
+      async addWord() {
+        const word = this.newWord.trim();
+        if (!word) {
+          showToast('Vui lòng nhập từ cấm cần thêm', 'error');
+          return;
+        }
+        this.addingWord = true;
+        try {
+          await apiFetch('/api/badwords', {
+            method: 'POST',
+            body: JSON.stringify({ word }),
+          });
+          this.newWord = '';
+          showToast('Đã thêm từ cấm');
+          await this.loadBadwords();
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.addingWord = false;
+          refreshIcons();
+        }
+      },
+
+      async removeWord(id) {
+        this.deletingWordId = id;
+        try {
+          await apiFetch(`/api/badwords/${id}`, { method: 'DELETE' });
+          this.badwords = this.badwords.filter((item) => item.id !== id);
+          showToast('Đã xóa từ cấm');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.deletingWordId = null;
+          refreshIcons();
+        }
+      },
+
+      async loadWarnings() {
+        try {
+          const data = await apiFetch('/api/warnings');
+          this.warnings = data.items || [];
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          refreshIcons();
+        }
+      },
+
+      async clearWarning(userId) {
+        this.clearingUserId = userId;
+        try {
+          const res = await apiFetch(`/api/warnings/${encodeURIComponent(userId)}/clear`, { method: 'POST' });
+          showToast(res.note || 'Đã xóa cảnh cáo & gỡ Timeout');
+          await this.loadWarnings();
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.clearingUserId = null;
+          refreshIcons();
+        }
+      },
+    };
   }
-
-  document.getElementById('settings-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/settings', {
-        method: 'PUT',
-        body: JSON.stringify({
-          welcome_channel_id: document.getElementById('welcome_channel_id').value,
-          default_role_id: document.getElementById('default_role_id').value,
-          welcome_message: document.getElementById('welcome_message').value,
-          default_timeout_minutes: Number(document.getElementById('default_timeout_minutes').value),
-        }),
-      });
-      showToast('Đã lưu cấu hình Server & Auto-Mod');
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  document.getElementById('badword-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = document.getElementById('bw-input');
-    try {
-      await apiFetch('/api/badwords', { method: 'POST', body: JSON.stringify({ word: input.value }) });
-      input.value = '';
-      showToast('Đã thêm từ cấm');
-      loadBadWords();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  async function deleteBadWord(id) {
-    try {
-      await apiFetch(`/api/badwords/${id}`, { method: 'DELETE' });
-      showToast('Đã xóa từ cấm');
-      loadBadWords();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  async function clearWarning(userId) {
-    try {
-      const res = await apiFetch(`/api/warnings/${userId}/clear`, { method: 'POST' });
-      showToast(res.note);
-      loadWarnings();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  Promise.all([loadSettings(), loadBadWords(), loadWarnings()]).catch((e) => showToast(e.message, true));
 </script>
-</body>
-</html>
+
+<%- include('partials/footer') %>

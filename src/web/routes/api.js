@@ -22,7 +22,7 @@ import {
 } from '../../database/db.js';
 import { clearAllContexts, DEFAULT_SYSTEM_INSTRUCTION, getContextChannelCount } from '../../services/aiService.js';
 import { parseReminderTime } from '../../services/cronService.js';
-import { getQueueInfo, stopPlayback } from '../../services/musicService.js';
+import { getQueueInfo, skipTrack, stopPlayback } from '../../services/musicService.js';
 import { requireAuth } from '../middlewares/auth.js';
 
 const VALID_PROVIDERS = new Set(['gemini', 'openai', 'deepseek', 'custom']);
@@ -67,16 +67,28 @@ export function createApiRouter(client) {
       username: resolveMemberName(guild, r.user_id),
     }));
 
+    const mem = process.memoryUsage();
+    const cpu = process.cpuUsage();
+
     res.json({
       online,
       tag: client?.user?.tag || 'Offline',
+      avatarUrl: client?.user?.displayAvatarURL?.({ size: 128 }) || null,
       uptimeSeconds: online && client.uptime ? Math.floor(client.uptime / 1000) : 0,
-      memoryMb: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(1)),
+      memoryMb: Number((mem.rss / 1024 / 1024).toFixed(1)),
+      heapMb: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
+      cpuSeconds: Number(((cpu.user + cpu.system) / 1e6).toFixed(1)),
       memberCount: guild?.memberCount ?? 0,
       pendingReminders: countPendingReminders(),
       aiContextChannels: getContextChannelCount(),
       music: queue
-        ? { title: queue.current.title, duration: queue.current.duration, upcomingCount: queue.upcoming.length }
+        ? {
+            title: queue.current.title,
+            author: queue.current.author || '',
+            duration: queue.current.duration,
+            thumbnail: queue.current.thumbnail || null,
+            upcomingCount: queue.upcoming.length,
+          }
         : null,
       topXp,
     });
@@ -324,6 +336,12 @@ export function createApiRouter(client) {
 
   router.post('/ai/clear-context', (_req, res) => {
     res.json({ clearedChannels: clearAllContexts() });
+  });
+
+  router.post('/music/skip', (_req, res) => {
+    const { guildId } = resolveGuild(client);
+    const skipped = guildId ? skipTrack(guildId) : null;
+    res.json({ skipped: Boolean(skipped), title: skipped?.title || null });
   });
 
   router.post('/music/stop', (_req, res) => {

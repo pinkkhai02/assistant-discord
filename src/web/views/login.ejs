@@ -1,32 +1,132 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title><%= title %> — Bot Dashboard</title>
+  <title><%= title %> — Tiểu Cúc Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+    body {
+      background-color: #0E1018;
+      color: #F3F4F8;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    :focus-visible {
+      outline: 2px solid #FBBF24;
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://unpkg.com/alpinejs@3.14.3/dist/cdn.min.js" defer></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
-  <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
-    <div>
-      <h1 class="text-xl font-semibold text-white">🤖 Discord Bot Dashboard</h1>
-      <p class="text-sm text-slate-400 mt-1">Nhập mật khẩu quản trị để tiếp tục</p>
-    </div>
-    <% if (error) { %>
-      <div class="p-3 rounded-lg bg-rose-950/60 border border-rose-700 text-rose-200 text-sm"><%= error %></div>
-    <% } %>
-    <form method="POST" action="/login" class="space-y-4">
-      <div>
-        <label class="block text-sm text-slate-300 mb-1.5" for="password">Mật khẩu quản trị</label>
-        <input id="password" name="password" type="password" required autofocus
-          class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-indigo-500"
-          placeholder="••••••••" />
+<body class="bg-[#0E1018] text-[#F3F4F8] min-h-screen flex items-center justify-center p-4 relative overflow-hidden antialiased selection:bg-amber-500/30">
+  <!-- Ambient Background Glows -->
+  <div class="pointer-events-none absolute -top-32 -left-24 w-96 h-96 rounded-full bg-amber-500/15 blur-3xl" aria-hidden="true"></div>
+  <div class="pointer-events-none absolute -bottom-32 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl" aria-hidden="true"></div>
+
+  <div
+    class="relative w-full max-w-md rounded-2xl bg-[#151824]/80 backdrop-blur-xl border border-[#2C324B] shadow-2xl p-6 sm:p-8 space-y-6"
+    x-data="{ showPw: false, submitting: false }"
+    x-init="$nextTick(() => window.lucide && window.lucide.createIcons())"
+  >
+    <!-- Brand Header -->
+    <div class="flex flex-col items-center text-center space-y-3">
+      <div class="relative">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400/25 via-amber-500/15 to-indigo-500/25 border border-amber-400/40 flex items-center justify-center shadow-lg">
+          <svg class="w-9 h-9 text-amber-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
+            <path d="M12 2.5c1.1 0 1.8 2.2 1.8 3.8S13.1 8.5 12 8.5s-1.8-.6-1.8-2.2S10.9 2.5 12 2.5Zm0 13c1.1 0 1.8 2.2 1.8 3.8S13.1 21.5 12 21.5s-1.8-.6-1.8-2.2 0.7-3.8 1.8-3.8ZM2.5 12c0-1.1 2.2-1.8 3.8-1.8s2.2.7 2.2 1.8-.6 1.8-2.2 1.8S2.5 13.1 2.5 12Zm13 0c0-1.1 2.2-1.8 3.8-1.8s2.2.7 2.2 1.8-.6 1.8-2.2 1.8-3.8-.7-3.8-1.8Zm-9.8-6.7c.8-.8 2.8.3 3.9 1.4s1.1 2 .3 2.8-1.7.8-2.8-.3S4.9 6.1 5.7 5.3Zm9.2 9.2c.8-.8 2.8.3 3.9 1.4s1.1 2 .3 2.8-1.7.8-2.8-.3-2.2-3.1-1.4-3.9Zm3.4-9.2c.8.8-.3 2.8-1.4 3.9s-2 1.1-2.8.3-.8-1.7.3-2.8 3.1-2.2 3.9-1.4Zm-9.2 9.2c.8.8-.3 2.8-1.4 3.9s-2 1.1-2.8.3-.8-1.7.3-2.8 3.1-2.2 3.9-1.4Z" stroke="currentColor" stroke-width="1.2" opacity="0.9"/>
+          </svg>
+        </div>
+        <span class="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-md bg-amber-400 text-[#11131C] text-[10px] font-bold tracking-wide shadow">
+          ADMIN
+        </span>
       </div>
-      <button type="submit"
-        class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition">
-        Đăng nhập
+
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white">Tiểu Cúc Dashboard</h1>
+        <p class="text-sm text-[#9CA3B8] mt-1">Đăng nhập để quản lý AI, Nhạc, Nhắc lịch &amp; Auto-Mod</p>
+      </div>
+    </div>
+
+    <% if (error) { %>
+      <div
+        role="alert"
+        class="flex items-start gap-2.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 text-sm rounded-xl px-3.5 py-3 transition-all"
+      >
+        <i data-lucide="alert-circle" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+        <span><%= error %></span>
+      </div>
+    <% } %>
+
+    <form method="POST" action="/login" class="space-y-4" @submit="submitting = true">
+      <div>
+        <label for="password" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-2">
+          Mật khẩu quản trị
+        </label>
+        <div class="relative">
+          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#7A8299] pointer-events-none">
+            <i data-lucide="lock" class="w-4 h-4"></i>
+          </span>
+          <input
+            id="password"
+            name="password"
+            :type="showPw ? 'text' : 'password'"
+            required
+            autofocus
+            autocomplete="current-password"
+            placeholder="Nhập DASHBOARD_PASSWORD..."
+            class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-[#111420] border border-[#2C324B] text-slate-100 placeholder:text-[#666F8A] text-sm focus:border-amber-400 focus:outline-none transition-colors"
+          />
+          <button
+            type="button"
+            @click="showPw = !showPw; $nextTick(() => window.lucide && window.lucide.createIcons())"
+            class="absolute inset-y-0 right-0 pr-3 flex items-center text-[#8C94AC] hover:text-amber-300 transition-colors cursor-pointer"
+            :aria-label="showPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
+          >
+            <i :data-lucide="showPw ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        :disabled="submitting"
+        class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] font-semibold text-sm shadow-lg shadow-amber-500/15 transition-all duration-150 cursor-pointer disabled:opacity-70"
+      >
+        <i x-show="submitting" data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+        <i x-show="!submitting" data-lucide="log-in" class="w-4 h-4"></i>
+        <span x-text="submitting ? 'Đang xác thực...' : 'Đăng nhập'">Đăng nhập</span>
       </button>
     </form>
+
+    <div class="pt-2 border-t border-[#2C324B]/80 flex items-center justify-between text-xs text-[#7A8299]">
+      <span>Local Embedded Server</span>
+      <span class="font-mono text-[#9CA3B8]">Tiểu Cúc v2</span>
+    </div>
   </div>
 </body>
 </html>
