@@ -40,9 +40,43 @@ function resolveGuild(client) {
   return { guildId, guild };
 }
 
-function resolveMemberName(guild, userId) {
-  const m = guild?.members?.cache?.get(userId);
-  return m ? `${m.displayName} (${m.user.username})` : userId;
+const failedMemberLookups = new Map();
+const fetchedGuildMembersAt = new Map();
+const FAILED_LOOKUP_TTL_MS = 5 * 60_000;
+
+function formatMemberOrUser(member, user, fallbackId) {
+  if (member) {
+    const uname = member.user?.username;
+    return uname && member.displayName !== uname ? `${member.displayName} (${uname})` : (member.displayName || uname || fallbackId);
+  }
+  if (user) {
+    return user.globalName && user.globalName !== user.username ? `${user.globalName} (${user.username})` : (user.username || fallbackId);
+  }
+  return fallbackId;
+}
+
+async function resolveMemberNames(client, guild, userIds) {
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  const names = new Map();
+  const canFetch = Boolean(client?.isReady?.());
+  const now = Date.now();
+
+  await Promise.all(
+    uniqueIds.map(async (userId) => {
+      let member = guild?.members?.cache?.get(userId) ?? null;
+      let user = member?.user ?? client?.users?.cache?.get(userId) ?? null;
+
+      if (!member && !user && canFetch && (failedMemberLookups.get(userId) ?? 0) <= now) {
+        member = (await guild?.members?.fetch?.(userId).catch(() => null)) ?? null;
+        if (!member) user = (await client?.users?.fetch?.(userId).catch(() => null)) ?? null;
+        if (!member && !user) failedMemberLookups.set(userId, now + FAILED_LOOKUP_TTL_MS);
+      }
+
+      names.set(userId, formatMemberOrUser(member, user, userId));
+    })
+  );
+
+  return names;
 }
 
 function sanitizeSettings(s) {
@@ -103,13 +137,15 @@ export function createApiRouter(client) {
   const router = Router();
   router.use(requireAuth);
 
-  router.get('/bot-status', (_req, res) => {
+  router.get('/bot-status', async (_req, res) => {
     const { guildId, guild } = resolveGuild(client);
     const online = Boolean(client?.isReady?.());
     const queue = guildId ? getQueueInfo(guildId) : null;
-    const topXp = getTopXp(10).map((r) => ({
+    const xpRows = getTopXp(10);
+    const names = await resolveMemberNames(client, guild, xpRows.map((r) => r.user_id));
+    const topXp = xpRows.map((r) => ({
       ...r,
-      username: resolveMemberName(guild, r.user_id),
+      username: names.get(r.user_id) || r.user_id,
     }));
 
     const mem = process.memoryUsage();
@@ -151,9 +187,17 @@ export function createApiRouter(client) {
     res.json(resetUserXp(req.params.userId));
   });
 
-  router.get('/settings', (_req, res) => {
+  router.get('/settings', async (_req, res) => {
     const { guildId, guild } = resolveGuild(client);
     if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+
+    if (guild && client?.isReady?.()) {
+      const lastFetch = fetchedGuildMembersAt.get(guildId) ?? 0;
+      if (Date.now() - lastFetch > 60_000 && guild.members.cache.size < (guild.memberCount || 0)) {
+        await guild.members.fetch().catch(() => null);
+        fetchedGuildMembersAt.set(guildId, Date.now());
+      }
+    }
 
     const channels = guild
       ? [...guild.channels.cache.values()]
@@ -172,7 +216,11 @@ export function createApiRouter(client) {
     const members = guild
       ? [...guild.members.cache.values()]
           .filter((m) => !m.user.bot)
-          .map((m) => ({ id: m.id, name: `${m.displayName} (${m.user.username})` }))
+          .map((m) => ({
+            id: m.id,
+            name: formatMemberOrUser(m, m.user, m.id),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'vi'))
       : [];
 
     res.json({
@@ -276,14 +324,16 @@ export function createApiRouter(client) {
     res.json({ deleted: true });
   });
 
-  router.get('/warnings', (_req, res) => {
+  router.get('/warnings', async (_req, res) => {
     const { guildId, guild } = resolveGuild(client);
-    const items = (guildId ? listUserWarnings(guildId) : []).map((w) => {
+    const rows = guildId ? listUserWarnings(guildId) : [];
+    const names = await resolveMemberNames(client, guild, rows.map((w) => w.user_id));
+    const items = rows.map((w) => {
       const member = guild?.members?.cache?.get(w.user_id);
       const disabledUntil = member?.communicationDisabledUntilTimestamp;
       return {
         ...w,
-        username: resolveMemberName(guild, w.user_id),
+        username: names.get(w.user_id) || w.user_id,
         timed_out_until: disabledUntil && disabledUntil > Date.now() ? disabledUntil : null,
       };
     });
@@ -312,11 +362,13 @@ export function createApiRouter(client) {
     res.json({ warningCleared, timeoutCleared, note });
   });
 
-  router.get('/reminders', (_req, res) => {
+  router.get('/reminders', async (_req, res) => {
     const { guild } = resolveGuild(client);
-    const items = listAllReminders().map((r) => ({
+    const rows = listAllReminders();
+    const names = await resolveMemberNames(client, guild, rows.map((r) => r.user_id));
+    const items = rows.map((r) => ({
       ...r,
-      username: resolveMemberName(guild, r.user_id),
+      username: names.get(r.user_id) || r.user_id,
       channel_name: guild?.channels?.cache?.get(r.channel_id)?.name || r.channel_id,
     }));
     res.json({ items });
@@ -345,11 +397,13 @@ export function createApiRouter(client) {
     res.json({ deleted: true });
   });
 
-  router.get('/todos', (_req, res) => {
+  router.get('/todos', async (_req, res) => {
     const { guild } = resolveGuild(client);
-    const items = listAllTodos().map((t) => ({
+    const rows = listAllTodos();
+    const names = await resolveMemberNames(client, guild, rows.map((t) => t.user_id));
+    const items = rows.map((t) => ({
       ...t,
-      username: resolveMemberName(guild, t.user_id),
+      username: names.get(t.user_id) || t.user_id,
     }));
     res.json({ items });
   });

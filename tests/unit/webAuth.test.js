@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initDb } from '../../src/database/db.js';
+import { initDb, setUserXp } from '../../src/database/db.js';
 import { createSession, destroySession, isValidSession, verifyDashboardPassword } from '../../src/web/middlewares/auth.js';
 import { createWebApp } from '../../src/web/server.js';
 
@@ -97,6 +97,75 @@ test('Express dashboard blocks unauthenticated API/pages and grants cookie sessi
     const settingsJson = await settingsRes.json();
     assert.equal(settingsJson.settings.has_ai_api_key, true);
     assert.equal('ai_api_key' in settingsJson.settings, false);
+  } finally {
+    server.close();
+    if (prevPass === undefined) delete process.env.DASHBOARD_PASSWORD;
+    else process.env.DASHBOARD_PASSWORD = prevPass;
+    if (prevGuild === undefined) delete process.env.GUILD_ID;
+    else process.env.GUILD_ID = prevGuild;
+  }
+});
+
+test('GET /api/bot-status resolves topXp usernames from guild/user fetch when cache misses', async () => {
+  initDb(':memory:');
+  setUserXp('u-guild', 250);
+  setUserXp('u-left', 100);
+
+  const prevPass = process.env.DASHBOARD_PASSWORD;
+  const prevGuild = process.env.GUILD_ID;
+  process.env.DASHBOARD_PASSWORD = 'admin-password';
+  process.env.GUILD_ID = 'g-xp';
+
+  const fakeGuild = {
+    id: 'g-xp',
+    memberCount: 2,
+    channels: { cache: new Map() },
+    roles: { cache: new Map() },
+    members: {
+      cache: new Map(),
+      fetch: async (id) => {
+        if (!id) {
+          fakeGuild.members.cache.set('u-guild', { id: 'u-guild', displayName: 'Khải', user: { username: 'khai99', bot: false } });
+          fakeGuild.members.cache.set('u-bot', { id: 'u-bot', displayName: 'Bot', user: { username: 'bot', bot: true } });
+          return fakeGuild.members.cache;
+        }
+        return id === 'u-guild' ? { id: 'u-guild', displayName: 'Khải', user: { username: 'khai99', bot: false } } : null;
+      },
+    },
+  };
+  const fakeClient = {
+    isReady: () => true,
+    uptime: 5000,
+    user: { tag: 'TieuCuc#9005' },
+    guilds: { cache: new Map([['g-xp', fakeGuild]]) },
+    users: {
+      cache: new Map(),
+      fetch: async (id) => (id === 'u-left' ? { username: 'oldmember', globalName: 'Cựu Thành Viên' } : null),
+    },
+  };
+
+  const app = createWebApp(fakeClient);
+  const server = app.listen(0);
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const login = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=admin-password',
+      redirect: 'manual',
+    });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+
+    const res = await fetch(`${base}/api/bot-status`, { headers: { Cookie: cookie } });
+    const data = await res.json();
+    assert.equal(data.topXp[0].username, 'Khải (khai99)');
+    assert.equal(data.topXp[1].username, 'Cựu Thành Viên (oldmember)');
+
+    const settingsRes = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+    const settingsJson = await settingsRes.json();
+    assert.deepEqual(settingsJson.members, [{ id: 'u-guild', name: 'Khải (khai99)' }]);
   } finally {
     server.close();
     if (prevPass === undefined) delete process.env.DASHBOARD_PASSWORD;
