@@ -79,6 +79,7 @@ test('Express dashboard blocks unauthenticated API/pages and grants cookie sessi
       ['/settings', 'Cấu hình Chào mừng'],
       ['/productivity', 'Nhắc lịch (Reminders)'],
       ['/ai-music', 'Now Playing'],
+      ['/scraper', 'Công tắc tổng Web Scraper'],
     ]) {
       const pageRes = await fetch(`${base}${route}`, { headers: { Cookie: cookie } });
       assert.equal(pageRes.status, 200, `Expected 200 for ${route}`);

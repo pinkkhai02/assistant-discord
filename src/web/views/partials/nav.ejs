@@ -185,6 +185,19 @@
           <i data-lucide="sparkles" class="w-4 h-4 shrink-0 <%= active === 'ai-music' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
           <span x-show="!sidebarCollapsed" class="truncate">AI &amp; Nhạc</span>
         </a>
+
+        <a
+          href="/scraper"
+          class="group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer <%= active === 'scraper' ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-sm' : 'text-[#B5BCCD] hover:text-white hover:bg-cardHover border border-transparent' %>"
+          :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+          title="Cào dữ liệu (Scraper)"
+        >
+          <% if (active === 'scraper') { %>
+            <span class="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-amber-400" aria-hidden="true"></span>
+          <% } %>
+          <i data-lucide="globe" class="w-4 h-4 shrink-0 <%= active === 'scraper' ? 'text-amber-400' : 'text-[#8C94AC] group-hover:text-amber-300' %>"></i>
+          <span x-show="!sidebarCollapsed" class="truncate">Cào dữ liệu</span>
+        </a>
       </nav>
 
       <!-- Live Bot Telemetry Card & Logout -->

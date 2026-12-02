@@ -434,25 +434,44 @@ export function createApiRouter(client) {
     res.json({ deleted: true });
   });
 
+  async function runScraperPreview(guildId, url, selector) {
+    const result = await scrapeUrl(url, selector, { guildId });
+    return {
+      ok: result.ok,
+      disabled: Boolean(result.disabled),
+      url: result.url || url,
+      title: result.title || '',
+      selector,
+      count: result.items?.length ?? 0,
+      preview: result.preview || '',
+      items: result.items || [],
+      hash: result.hash || null,
+      error: result.error || null,
+    };
+  }
+
+  router.post('/scraper/preview', async (req, res) => {
+    const url = validateHttpUrl(req.body?.url);
+    const selector = String(req.body?.selector || '').trim();
+    if (!url) return res.status(400).json({ error: 'URL không hợp lệ (chỉ hỗ trợ http:// hoặc https://).' });
+    if (!selector) return res.status(400).json({ error: 'Vui lòng nhập CSS selector cần kiểm tra.' });
+    const { guildId } = resolveGuild(client);
+    res.json(await runScraperPreview(guildId, url, selector));
+  });
+
   router.post('/scraper/jobs/:id/test', async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID job không hợp lệ.' });
     const job = getCrawlJobById(id);
     if (!job) return res.status(404).json({ error: 'Không tìm thấy crawl job.' });
 
+    const testUrl = req.body?.url ? validateHttpUrl(req.body.url) : job.url;
+    const testSelector = req.body?.selector !== undefined ? String(req.body.selector || '').trim() : job.selector;
+    if (!testUrl) return res.status(400).json({ error: 'URL không hợp lệ (chỉ hỗ trợ http:// hoặc https://).' });
+    if (!testSelector) return res.status(400).json({ error: 'CSS selector không được để trống.' });
+
     const { guildId } = resolveGuild(client);
-    const result = await scrapeUrl(job.url, job.selector, { guildId });
-    res.json({
-      ok: result.ok,
-      disabled: Boolean(result.disabled),
-      url: job.url,
-      selector: job.selector,
-      count: result.items?.length ?? 0,
-      preview: result.preview || '',
-      items: result.items || [],
-      hash: result.hash || null,
-      error: result.error || null,
-    });
+    res.json(await runScraperPreview(guildId, testUrl, testSelector));
   });
 
   return router;

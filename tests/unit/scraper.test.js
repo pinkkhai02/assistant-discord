@@ -270,6 +270,16 @@ test('Scraper REST API endpoints support toggle, CRUD, min-15m validation, and t
     assert.equal(testJson.ok, false);
     assert.equal(testJson.disabled, true);
 
+    const previewOff = await fetch(`${base}/api/scraper/preview`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ url: 'https://example.com', selector: 'h2' }),
+    });
+    assert.equal(previewOff.status, 200);
+    const previewJson = await previewOff.json();
+    assert.equal(previewJson.ok, false);
+    assert.equal(previewJson.disabled, true);
+
     // List & Delete
     const listRes = await fetch(`${base}/api/scraper/jobs`, { headers: { Cookie: cookie } });
     const listJson = await listRes.json();

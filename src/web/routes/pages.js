@@ -57,6 +57,7 @@ export function createPagesRouter() {
   router.get('/settings', requireAuth, (_req, res) => res.render('settings', { title: 'Cấu hình & Auto-Mod', active: 'settings' }));
   router.get('/productivity', requireAuth, (_req, res) => res.render('productivity', { title: 'Nhắc lịch & To-do', active: 'productivity' }));
   router.get('/ai-music', requireAuth, (_req, res) => res.render('ai-music', { title: 'AI & Nhạc', active: 'ai-music' }));
+  router.get('/scraper', requireAuth, (_req, res) => res.render('scraper', { title: 'Cào dữ liệu (Scraper)', active: 'scraper' }));
 
   return router;
 }

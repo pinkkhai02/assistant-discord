@@ -1,0 +1,918 @@
+<%- include('partials/nav') %>
+
+<div
+  x-data="scraperPage()"
+  x-init="init()"
+  @keydown.escape.window="closeAllModals()"
+  class="space-y-6"
+>
+  <!-- 1. MASTER SWITCH & HOME-IP SAFETY BANNER -->
+  <section
+    class="rounded-2xl border p-5 sm:p-6 transition-colors"
+    :class="scraperEnabled ? 'bg-gradient-to-r from-emerald-500/10 via-card to-amber-500/10 border-emerald-500/35' : 'bg-card border-borderc'"
+    aria-label="Công tắc tổng cào dữ liệu"
+  >
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      <div class="flex items-start gap-4">
+        <div
+          class="w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 transition-colors"
+          :class="scraperEnabled ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-400' : 'bg-inputBg border-borderc text-[#8C94AC]'"
+        >
+          <i data-lucide="radar" class="w-6 h-6"></i>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-base sm:text-lg font-bold text-white">Công tắc tổng Web Scraper</h2>
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+              :class="scraperEnabled ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300' : 'bg-amber-500/15 border-amber-400/35 text-amber-300'"
+            >
+              <span class="relative flex h-2 w-2">
+                <span x-show="scraperEnabled" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span :class="scraperEnabled ? 'bg-emerald-400' : 'bg-amber-400'" class="relative inline-flex rounded-full h-2 w-2"></span>
+              </span>
+              <span x-text="scraperEnabled ? 'Đang hoạt động' : 'Đã tạm dừng (Tiết kiệm RAM)'"></span>
+            </span>
+          </div>
+
+          <p class="text-xs sm:text-sm text-[#9CA3B8]">
+            Tắt công tắc này sẽ dừng ngay mọi cronjob cào tự động và lệnh <code class="font-mono text-amber-300">/read</code> để giải phóng RAM cho máy host.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 shrink-0">
+        <!-- Prominent Toggle Switch -->
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="scraperEnabled"
+          @click="toggleMaster()"
+          :disabled="togglingMaster"
+          class="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          :class="scraperEnabled ? 'bg-emerald-500/15 border-emerald-400/40 hover:bg-emerald-500/20' : 'bg-inputBg border-borderc hover:bg-cardHover'"
+        >
+          <span
+            class="relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200"
+            :class="scraperEnabled ? 'bg-emerald-500' : 'bg-[#353C57]'"
+          >
+            <span
+              :class="scraperEnabled ? 'translate-x-5' : 'translate-x-0'"
+              class="pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transition duration-200"
+            ></span>
+          </span>
+          <span class="text-xs sm:text-sm font-semibold text-white">
+            <span x-show="!togglingMaster" x-text="scraperEnabled ? 'Đang BẬT' : 'Đang TẮT'"></span>
+            <span x-show="togglingMaster">Đang cập nhật...</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          @click="openCreateModal()"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-xs sm:text-sm font-bold shadow-lg shadow-amber-500/15 transition-colors cursor-pointer"
+        >
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Thêm nguồn cào</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Home IP Rate-Limit Notice -->
+    <div class="mt-4 pt-3.5 border-t border-borderc/80 flex flex-wrap items-center gap-2 text-xs text-[#CBD2E3]">
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-400/25 text-amber-300 font-medium">
+        <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
+        <span>An toàn IP mạng gia đình</span>
+      </span>
+      <span class="text-[#9CA3B8]">
+        Chu kỳ tự động tối thiểu <strong class="text-white font-mono">15 phút/lần</strong>, các job chạy tuần tự cách nhau <strong class="text-white font-mono">5 giây</strong> và lệnh <code class="font-mono text-amber-300">/read</code> giới hạn cooldown <strong class="text-white font-mono">10 giây</strong> để tránh Cloudflare/WAF chặn IP.
+      </span>
+    </div>
+  </section>
+
+  <!-- 2. JOBS FILTER BAR & LIST -->
+  <section class="rounded-2xl bg-card border border-borderc overflow-hidden">
+    <div class="px-5 py-4 border-b border-borderc flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
+          <i data-lucide="rss" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-white">Nguồn tin đang theo dõi</h3>
+          <p class="text-xs text-[#9CA3B8]" x-text="`${activeCount}/${jobs.length} job đang bật tự động quét`"></p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 sm:flex-initial sm:w-56">
+          <i data-lucide="search" class="w-4 h-4 text-[#7A8299] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            type="search"
+            x-model="searchQuery"
+            placeholder="Tìm tên, URL, selector..."
+            class="h-10 w-full pl-9 pr-3 rounded-xl bg-inputBg border border-borderc text-xs text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+          />
+        </div>
+
+        <div class="inline-flex rounded-xl bg-inputBg p-1 border border-borderc text-xs">
+          <button type="button" @click="statusFilter = 'all'" :class="statusFilter === 'all' ? 'bg-amber-500 text-[#11131C] font-semibold' : 'text-[#9CA3B8] hover:text-white'" class="px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">Tất cả</button>
+          <button type="button" @click="statusFilter = 'active'" :class="statusFilter === 'active' ? 'bg-amber-500 text-[#11131C] font-semibold' : 'text-[#9CA3B8] hover:text-white'" class="px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">Đang bật</button>
+          <button type="button" @click="statusFilter = 'paused'" :class="statusFilter === 'paused' ? 'bg-amber-500 text-[#11131C] font-semibold' : 'text-[#9CA3B8] hover:text-white'" class="px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">Đang tắt</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading State -->
+    <div x-show="loading" class="py-12 text-center text-sm text-[#9CA3B8]">
+      <i data-lucide="loader-2" class="w-5 h-5 animate-spin inline-block mr-2 text-amber-400"></i>
+      Đang tải danh sách nguồn cào...
+    </div>
+
+    <!-- Empty State -->
+    <div x-cloak x-show="!loading && filteredJobs.length === 0" class="p-10 text-center space-y-3">
+      <div class="w-12 h-12 rounded-2xl bg-inputBg border border-borderc mx-auto flex items-center justify-center text-[#7A8299]">
+        <i data-lucide="globe" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <div class="text-sm font-semibold text-slate-200" x-text="jobs.length === 0 ? 'Chưa có nguồn cào dữ liệu nào' : 'Không tìm thấy nguồn phù hợp'"></div>
+        <p class="text-xs text-[#8C94AC] mt-1">Thêm trang tin tức hoặc blog để Tiểu Cúc tự động thông báo bài mới về Discord.</p>
+      </div>
+      <button
+        x-show="jobs.length === 0"
+        type="button"
+        @click="openCreateModal()"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-xs font-bold cursor-pointer"
+      >
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>Tạo nguồn đầu tiên</span>
+      </button>
+    </div>
+
+    <!-- Jobs Grid / List -->
+    <div x-cloak x-show="!loading && filteredJobs.length > 0" class="divide-y divide-borderc/70">
+      <template x-for="job in filteredJobs" :key="job.id">
+        <article class="p-4 sm:p-5 hover:bg-cardHover/45 transition-colors flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <!-- Info Block -->
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(job.is_active)"
+                @click="toggleJobActive(job)"
+                :disabled="togglingJobId === job.id"
+                :title="job.is_active ? 'Tạm tắt job này' : 'Bật lại job này'"
+                :class="job.is_active ? 'bg-emerald-500' : 'bg-[#353C57]'"
+                class="relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer disabled:opacity-50"
+              >
+                <span
+                  :class="job.is_active ? 'translate-x-4' : 'translate-x-0'"
+                  class="pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transition duration-200"
+                ></span>
+              </button>
+
+              <h4 class="text-sm sm:text-base font-bold text-white truncate" x-text="job.name"></h4>
+
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-[11px] font-medium">
+                <i data-lucide="hash" class="w-3 h-3"></i>
+                <span x-text="channelName(job.channel_id)"></span>
+              </span>
+
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[11px] font-mono">
+                <i data-lucide="clock" class="w-3 h-3"></i>
+                <span x-text="formatCronLabel(job.cron_schedule)"></span>
+                <span class="text-amber-200/70" x-text="`(${job.cron_schedule})`"></span>
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+              <a
+                :href="job.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-[#9CA3B8] hover:text-amber-300 truncate max-w-md transition-colors cursor-pointer"
+              >
+                <i data-lucide="external-link" class="w-3.5 h-3.5 shrink-0"></i>
+                <span class="truncate" x-text="job.url"></span>
+              </a>
+
+              <div class="inline-flex items-center gap-1.5">
+                <span class="text-[#7A8299]">Selector:</span>
+                <code class="px-2 py-0.5 rounded-md bg-inputBg border border-borderc font-mono text-[11px] text-amber-300" x-text="job.selector"></code>
+              </div>
+
+              <span class="text-[#7A8299] font-mono text-[11px]" x-text="job.last_item_hash ? `Hash: ${job.last_item_hash}` : 'Chưa quét lần đầu'"></span>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              @click="testJob(job)"
+              :disabled="testingJobId === job.id"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs font-semibold text-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <i :data-lucide="testingJobId === job.id ? 'loader-2' : 'flask-conical'" class="w-3.5 h-3.5" :class="testingJobId === job.id ? 'animate-spin' : ''"></i>
+              <span>Chạy thử</span>
+            </button>
+
+            <button
+              type="button"
+              @click="openEditModal(job)"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-inputBg hover:bg-cardHover border border-borderc text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+            >
+              <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>Chỉnh sửa</span>
+            </button>
+
+            <template x-if="confirmDeleteId !== job.id">
+              <button
+                type="button"
+                @click="confirmDeleteId = job.id; refreshIcons()"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-inputBg hover:bg-rose-500/15 border border-borderc hover:border-rose-500/40 text-xs font-semibold text-rose-300 transition-colors cursor-pointer"
+              >
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>Xóa</span>
+              </button>
+            </template>
+
+            <template x-if="confirmDeleteId === job.id">
+              <div class="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  @click="deleteJob(job.id)"
+                  :disabled="deletingId === job.id"
+                  class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <i x-show="deletingId === job.id" data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>
+                  <span>Xác nhận xóa</span>
+                </button>
+                <button
+                  type="button"
+                  @click="confirmDeleteId = null; refreshIcons()"
+                  class="px-2.5 py-2 rounded-xl bg-inputBg border border-borderc text-xs text-[#9CA3B8] hover:text-white cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            </template>
+          </div>
+        </article>
+      </template>
+    </div>
+  </section>
+
+  <!-- 3. ADD / EDIT JOB MODAL (z-50) -->
+  <div
+    x-cloak
+    x-show="formModalOpen"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="job-modal-title"
+    @click.self="formModalOpen = false"
+  >
+    <div class="w-full max-w-2xl rounded-2xl bg-surface border border-borderc shadow-2xl overflow-hidden my-auto">
+      <div class="px-6 py-4 border-b border-borderc flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+            <i :data-lucide="editingJobId ? 'pencil' : 'plus-circle'" class="w-4 h-4"></i>
+          </div>
+          <h3 id="job-modal-title" class="text-base font-bold text-white" x-text="editingJobId ? 'Chỉnh sửa nguồn cào dữ liệu' : 'Thêm nguồn cào dữ liệu mới'"></h3>
+        </div>
+        <button
+          type="button"
+          @click="formModalOpen = false"
+          class="p-1.5 rounded-lg text-[#9CA3B8] hover:text-white hover:bg-cardHover cursor-pointer"
+          aria-label="Đóng hộp thoại"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form @submit.prevent="saveJob()" class="p-6 space-y-4">
+        <!-- Form Error Summary -->
+        <div
+          x-cloak
+          x-show="formErrors.summary"
+          role="alert"
+          class="flex items-start gap-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs sm:text-sm text-rose-200"
+        >
+          <i data-lucide="alert-circle" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+          <span x-text="formErrors.summary"></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="job_name" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-1.5">
+              Tên nguồn
+            </label>
+            <input
+              id="job_name"
+              type="text"
+              x-model="form.name"
+              @blur="validateField('name')"
+              placeholder="VD: VnExpress Công nghệ"
+              class="h-10 w-full px-3 rounded-xl bg-inputBg border text-sm text-slate-100 placeholder:text-[#666F8A] focus:outline-none"
+              :class="formErrors.name ? 'border-rose-500' : 'border-borderc focus:border-amber-400'"
+            />
+            <p x-show="formErrors.name" class="text-xs text-rose-400 mt-1" x-text="formErrors.name"></p>
+          </div>
+
+          <div>
+            <label for="job_channel" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-1.5">
+              Kênh Discord nhận tin
+            </label>
+            <template x-if="channels.length > 0">
+              <select
+                id="job_channel"
+                x-model="form.channel_id"
+                class="h-10 w-full px-3 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+              >
+                <option value="">-- Chọn kênh --</option>
+                <template x-for="c in channels" :key="c.id">
+                  <option :value="c.id" x-text="`#${c.name}`"></option>
+                </template>
+              </select>
+            </template>
+            <template x-if="channels.length === 0">
+              <input
+                id="job_channel"
+                type="text"
+                x-model="form.channel_id"
+                placeholder="Nhập Channel ID"
+                class="h-10 w-full px-3 rounded-xl bg-inputBg border border-borderc text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+              />
+            </template>
+            <p x-show="formErrors.channel_id" class="text-xs text-rose-400 mt-1" x-text="formErrors.channel_id"></p>
+          </div>
+        </div>
+
+        <div>
+          <label for="job_url" class="block text-xs font-semibold uppercase tracking-wider text-[#9CA3B8] mb-1.5">
+            URL trang web cần theo dõi
+          </label>
+          <input
+            id="job_url"
+            type="url"
+            x-model="form.url"
+            @blur="validateField('url')"
+            placeholder="https://vnexpress.net/so-hoa"
+            class="h-10 w-full px-3 rounded-xl bg-inputBg border text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:outline-none"
+            :class="formErrors.url ? 'border-rose-500' : 'border-borderc focus:border-amber-400'"
+          />
+          <p x-show="formErrors.url" class="text-xs text-rose-400 mt-1" x-text="formErrors.url"></p>
+        </div>
+
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label for="job_selector" class="text-xs font-semibold uppercase tracking-wider text-[#9CA3B8]">
+              CSS Selector lấy tiêu đề / link
+            </label>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="text-[#7A8299]">Mẫu:</span>
+              <template x-for="ex in selectorExamples" :key="ex">
+                <button
+                  type="button"
+                  @click="form.selector = ex; validateField('selector')"
+                  class="px-2 py-0.5 rounded-md bg-card hover:bg-cardHover border border-borderc font-mono text-amber-300 cursor-pointer transition-colors"
+                  x-text="ex"
+                ></button>
+              </template>
+            </div>
+          </div>
+          <input
+            id="job_selector"
+            type="text"
+            x-model="form.selector"
+            @blur="validateField('selector')"
+            placeholder="VD: .article-title a hoặc h3.title"
+            class="h-10 w-full px-3 rounded-xl bg-inputBg border text-sm font-mono text-amber-200 placeholder:text-[#666F8A] focus:outline-none"
+            :class="formErrors.selector ? 'border-rose-500' : 'border-borderc focus:border-amber-400'"
+          />
+          <p x-show="formErrors.selector" class="text-xs text-rose-400 mt-1" x-text="formErrors.selector"></p>
+        </div>
+
+        <!-- Safe Cron Interval Selector -->
+        <div class="rounded-xl bg-card/70 border border-borderc p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="job_cron" class="text-xs font-semibold uppercase tracking-wider text-[#CBD2E3]">
+              Chu kỳ quét tự động (tối thiểu 15 phút)
+            </label>
+            <span class="text-[11px] font-mono text-amber-300" x-text="formatCronLabel(form.cron_schedule)"></span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <template x-for="p in cronPresets" :key="p.expr">
+              <button
+                type="button"
+                @click="form.cron_schedule = p.expr; validateField('cron_schedule')"
+                :class="form.cron_schedule.trim() === p.expr ? 'bg-amber-500 text-[#11131C] border-amber-400 font-bold' : 'bg-inputBg text-slate-200 border-borderc hover:bg-cardHover'"
+                class="px-3 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer"
+                x-text="p.label"
+              ></button>
+            </template>
+          </div>
+
+          <input
+            id="job_cron"
+            type="text"
+            x-model="form.cron_schedule"
+            @input="validateField('cron_schedule')"
+            placeholder="*/15 * * * *"
+            class="h-10 w-full px-3 rounded-xl bg-inputBg border text-sm font-mono text-slate-100 placeholder:text-[#666F8A] focus:outline-none"
+            :class="formErrors.cron_schedule ? 'border-rose-500' : 'border-borderc focus:border-amber-400'"
+          />
+          <p x-show="formErrors.cron_schedule" class="text-xs text-rose-400" x-text="formErrors.cron_schedule"></p>
+        </div>
+
+        <label class="inline-flex items-center gap-2.5 text-xs sm:text-sm text-slate-200 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            x-model="form.is_active"
+            class="w-4 h-4 rounded bg-inputBg border-borderc text-amber-500 focus:ring-amber-400"
+          />
+          <span>Kích hoạt job tự động ngay sau khi lưu</span>
+        </label>
+
+        <div class="pt-4 border-t border-borderc flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            @click="testDraftFromModal()"
+            :disabled="testingDraft"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs sm:text-sm font-semibold text-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <i :data-lucide="testingDraft ? 'loader-2' : 'flask-conical'" class="w-4 h-4" :class="testingDraft ? 'animate-spin' : ''"></i>
+            <span>Chạy thử Selector ngay</span>
+          </button>
+
+          <div class="flex items-center gap-2.5">
+            <button
+              type="button"
+              @click="formModalOpen = false"
+              class="px-4 py-2.5 rounded-xl bg-inputBg hover:bg-cardHover border border-borderc text-xs sm:text-sm font-medium text-[#CBD2E3] cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              :disabled="savingJob || Boolean(formErrors.cron_schedule)"
+              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <i :data-lucide="savingJob ? 'loader-2' : 'save'" class="w-4 h-4" :class="savingJob ? 'animate-spin' : ''"></i>
+              <span x-text="savingJob ? 'Đang lưu...' : (editingJobId ? 'Cập nhật nguồn' : 'Lưu nguồn mới')"></span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. LIVE PREVIEW RESULT MODAL (z-50) -->
+  <div
+    x-cloak
+    x-show="previewOpen"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="preview-modal-title"
+    @click.self="previewOpen = false"
+  >
+    <div class="w-full max-w-2xl rounded-2xl bg-surface border border-borderc shadow-2xl overflow-hidden my-auto">
+      <div class="px-6 py-4 border-b border-borderc flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+            <i data-lucide="eye" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="preview-modal-title" class="text-base font-bold text-white">Xem trước kết quả cào (Live Preview)</h3>
+            <p class="text-xs text-[#9CA3B8]" x-text="previewData.title || previewData.url"></p>
+          </div>
+        </div>
+        <button
+          type="button"
+          @click="previewOpen = false"
+          class="p-1.5 rounded-lg text-[#9CA3B8] hover:text-white hover:bg-cardHover cursor-pointer"
+          aria-label="Đóng xem trước"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-[#8C94AC]">Selector:</span>
+          <code class="px-2.5 py-1 rounded-lg bg-inputBg border border-borderc font-mono text-amber-300" x-text="previewData.selector"></code>
+          <template x-if="previewData.ok">
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-semibold">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span x-text="`Bắt được ${previewData.count} mục`"></span>
+            </span>
+          </template>
+          <template x-if="previewData.hash">
+            <span class="px-2.5 py-1 rounded-lg bg-card border border-borderc font-mono text-[11px] text-[#9CA3B8]" x-text="`Hash: ${previewData.hash}`"></span>
+          </template>
+        </div>
+
+        <!-- Error Alert -->
+        <div
+          x-show="!previewData.ok"
+          role="alert"
+          class="rounded-xl bg-rose-500/15 border border-rose-500/40 p-4 space-y-1.5 text-sm text-rose-200"
+        >
+          <div class="flex items-center gap-2 font-semibold text-rose-300">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            <span>Không lấy được dữ liệu</span>
+          </div>
+          <p class="text-xs sm:text-sm" x-text="previewData.error || 'Selector không khớp phần tử nào trên trang.'"></p>
+          <p class="text-xs text-rose-200/80">Gợi ý: Kiểm tra lại CSS selector (VD: thêm thẻ <code>a</code> hoặc <code>h2</code>) hoặc bật Công tắc tổng nếu đang tắt.</p>
+        </div>
+
+        <!-- Matched Items List -->
+        <div x-show="previewData.ok" class="space-y-2 max-h-80 overflow-y-auto pr-1">
+          <template x-for="(item, idx) in previewData.items" :key="idx">
+            <div class="rounded-xl bg-inputBg border border-borderc p-3 flex items-start gap-3">
+              <span class="w-6 h-6 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-300 font-mono text-xs font-bold flex items-center justify-center shrink-0" x-text="idx + 1"></span>
+              <div class="min-w-0 flex-1 space-y-1">
+                <p class="text-sm font-medium text-slate-100 leading-snug" x-text="item.text"></p>
+                <a
+                  x-show="item.href"
+                  :href="item.href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 text-[11px] font-mono text-indigo-300 hover:text-indigo-200 truncate max-w-full"
+                >
+                  <i data-lucide="link" class="w-3 h-3 shrink-0"></i>
+                  <span class="truncate" x-text="item.href"></span>
+                </a>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 border-t border-borderc flex justify-end">
+        <button
+          type="button"
+          @click="previewOpen = false"
+          class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-xs sm:text-sm font-bold cursor-pointer"
+        >
+          Đóng xem trước
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function scraperPage() {
+    return {
+      loading: true,
+      scraperEnabled: true,
+      togglingMaster: false,
+      jobs: [],
+      channels: [],
+      searchQuery: '',
+      statusFilter: 'all',
+      togglingJobId: null,
+      testingJobId: null,
+      confirmDeleteId: null,
+      deletingId: null,
+
+      // Add/Edit Modal
+      formModalOpen: false,
+      editingJobId: null,
+      savingJob: false,
+      testingDraft: false,
+      form: {
+        name: '',
+        channel_id: '',
+        url: '',
+        selector: '',
+        cron_schedule: '*/15 * * * *',
+        is_active: true,
+      },
+      formErrors: {},
+
+      // Preview Modal
+      previewOpen: false,
+      previewData: {
+        ok: false,
+        url: '',
+        title: '',
+        selector: '',
+        count: 0,
+        items: [],
+        hash: null,
+        error: null,
+      },
+
+      selectorExamples: ['.article-title a', 'h3.title a', 'article h2 a', '.news-item a'],
+      cronPresets: [
+        { label: '15 phút', expr: '*/15 * * * *' },
+        { label: '30 phút', expr: '*/30 * * * *' },
+        { label: '1 giờ', expr: '0 * * * *' },
+        { label: '6 giờ', expr: '0 */6 * * *' },
+      ],
+
+      get activeCount() {
+        return this.jobs.filter((j) => Boolean(j.is_active)).length;
+      },
+
+      get filteredJobs() {
+        const q = this.searchQuery.trim().toLowerCase();
+        return this.jobs.filter((j) => {
+          if (this.statusFilter === 'active' && !j.is_active) return false;
+          if (this.statusFilter === 'paused' && j.is_active) return false;
+          if (!q) return true;
+          return (
+            (j.name || '').toLowerCase().includes(q) ||
+            (j.url || '').toLowerCase().includes(q) ||
+            (j.selector || '').toLowerCase().includes(q)
+          );
+        });
+      },
+
+      channelName(id) {
+        const found = this.channels.find((c) => c.id === id);
+        return found ? found.name : id;
+      },
+
+      formatCronLabel(expr) {
+        const found = this.cronPresets.find((p) => p.expr === String(expr || '').trim());
+        return found ? `Mỗi ${found.label}` : 'Tùy chỉnh';
+      },
+
+      closeAllModals() {
+        if (this.previewOpen) {
+          this.previewOpen = false;
+          return;
+        }
+        this.formModalOpen = false;
+      },
+
+      async init() {
+        await Promise.all([this.loadChannels(), this.loadJobs()]);
+        refreshIcons();
+      },
+
+      async loadChannels() {
+        try {
+          const data = await apiFetch('/api/settings');
+          this.channels = data.channels || [];
+        } catch {
+          // Optional channel names fallback gracefully to ID
+        }
+      },
+
+      async loadJobs() {
+        this.loading = true;
+        try {
+          const data = await apiFetch('/api/scraper/jobs');
+          this.scraperEnabled = Boolean(data.scraper_enabled);
+          this.jobs = data.items || [];
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.loading = false;
+          refreshIcons();
+        }
+      },
+
+      async toggleMaster() {
+        this.togglingMaster = true;
+        try {
+          const res = await apiFetch('/api/scraper/toggle', {
+            method: 'POST',
+            body: JSON.stringify({ enabled: !this.scraperEnabled }),
+          });
+          this.scraperEnabled = Boolean(res.scraper_enabled);
+          showToast(
+            this.scraperEnabled
+              ? 'Đã bật hệ thống Web Scraper'
+              : 'Đã tạm dừng Web Scraper để tiết kiệm RAM',
+            this.scraperEnabled ? 'success' : 'info',
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.togglingMaster = false;
+          refreshIcons();
+        }
+      },
+
+      isClientCronSafe(expr) {
+        const parts = String(expr || '').trim().split(/\s+/);
+        if (parts.length !== 5) return false;
+        const minField = parts[0];
+        if (minField === '*') return false;
+        const stepMatch = minField.match(/^\*\/(\d+)$/);
+        if (stepMatch) return Number(stepMatch[1]) >= 15;
+        // Comma/range values checked strictly on server too; catch obvious fast multi-values client-side
+        const nums = [];
+        for (const seg of minField.split(',')) {
+          if (/^\d+$/.test(seg)) {
+            const v = Number(seg);
+            if (v < 0 || v > 59) return false;
+            nums.push(v);
+          } else if (seg.includes('-')) {
+            return false; // range in minute field typically < 15m; server validates exact step
+          } else {
+            return false;
+          }
+        }
+        if (nums.length <= 1) return true;
+        nums.sort((a, b) => a - b);
+        let minGap = 60 - nums[nums.length - 1] + nums[0];
+        for (let i = 1; i < nums.length; i++) minGap = Math.min(minGap, nums[i] - nums[i - 1]);
+        return minGap >= 15;
+      },
+
+      validateField(field) {
+        if (field === 'name') {
+          this.formErrors.name = this.form.name.trim() ? '' : 'Vui lòng nhập tên nguồn.';
+        }
+        if (field === 'channel_id') {
+          this.formErrors.channel_id = this.form.channel_id.trim() ? '' : 'Vui lòng chọn kênh Discord nhận tin.';
+        }
+        if (field === 'url') {
+          try {
+            const u = new URL(this.form.url.trim());
+            this.formErrors.url = u.protocol === 'http:' || u.protocol === 'https:' ? '' : 'URL phải bắt đầu bằng http:// hoặc https://.';
+          } catch {
+            this.formErrors.url = 'URL không hợp lệ (VD: https://example.com).';
+          }
+        }
+        if (field === 'selector') {
+          this.formErrors.selector = this.form.selector.trim() ? '' : 'Vui lòng nhập CSS selector.';
+        }
+        if (field === 'cron_schedule') {
+          this.formErrors.cron_schedule = this.isClientCronSafe(this.form.cron_schedule)
+            ? ''
+            : 'Chu kỳ không hợp lệ hoặc dưới mức an toàn tối thiểu 15 phút (VD: */15 * * * *).';
+        }
+      },
+
+      validateAll() {
+        this.formErrors = {};
+        for (const f of ['name', 'channel_id', 'url', 'selector', 'cron_schedule']) {
+          this.validateField(f);
+        }
+        const firstErr = Object.values(this.formErrors).find(Boolean);
+        if (firstErr) {
+          this.formErrors.summary = 'Vui lòng kiểm tra lại các trường đánh dấu đỏ bên dưới.';
+          return false;
+        }
+        return true;
+      },
+
+      openCreateModal() {
+        this.editingJobId = null;
+        this.formErrors = {};
+        this.form = {
+          name: '',
+          channel_id: this.channels[0]?.id || '',
+          url: '',
+          selector: '',
+          cron_schedule: '*/15 * * * *',
+          is_active: true,
+        };
+        this.formModalOpen = true;
+        refreshIcons();
+      },
+
+      openEditModal(job) {
+        this.editingJobId = job.id;
+        this.formErrors = {};
+        this.form = {
+          name: job.name,
+          channel_id: job.channel_id,
+          url: job.url,
+          selector: job.selector,
+          cron_schedule: job.cron_schedule,
+          is_active: Boolean(job.is_active),
+        };
+        this.formModalOpen = true;
+        refreshIcons();
+      },
+
+      async saveJob() {
+        if (!this.validateAll()) return;
+        this.savingJob = true;
+        try {
+          const payload = {
+            name: this.form.name.trim(),
+            channel_id: this.form.channel_id.trim(),
+            url: this.form.url.trim(),
+            selector: this.form.selector.trim(),
+            cron_schedule: this.form.cron_schedule.trim(),
+            is_active: Boolean(this.form.is_active),
+          };
+          if (this.editingJobId) {
+            await apiFetch(`/api/scraper/jobs/${this.editingJobId}`, {
+              method: 'PUT',
+              body: JSON.stringify(payload),
+            });
+            showToast('Đã cập nhật nguồn cào dữ liệu');
+          } else {
+            await apiFetch('/api/scraper/jobs', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            showToast('Đã thêm nguồn cào dữ liệu mới');
+          }
+          this.formModalOpen = false;
+          await this.loadJobs();
+        } catch (err) {
+          this.formErrors.summary = err.message;
+          showToast(err.message, 'error');
+        } finally {
+          this.savingJob = false;
+          refreshIcons();
+        }
+      },
+
+      async toggleJobActive(job) {
+        this.togglingJobId = job.id;
+        try {
+          const res = await apiFetch(`/api/scraper/jobs/${job.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ is_active: !job.is_active }),
+          });
+          job.is_active = res.item.is_active;
+          showToast(job.is_active ? `Đã bật "${job.name}"` : `Đã tạm tắt "${job.name}"`, job.is_active ? 'success' : 'info');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.togglingJobId = null;
+          refreshIcons();
+        }
+      },
+
+      async deleteJob(id) {
+        this.deletingId = id;
+        try {
+          await apiFetch(`/api/scraper/jobs/${id}`, { method: 'DELETE' });
+          this.jobs = this.jobs.filter((j) => j.id !== id);
+          this.confirmDeleteId = null;
+          showToast('Đã xóa nguồn cào dữ liệu');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.deletingId = null;
+          refreshIcons();
+        }
+      },
+
+      async testJob(job) {
+        this.testingJobId = job.id;
+        try {
+          const res = await apiFetch(`/api/scraper/jobs/${job.id}/test`, { method: 'POST' });
+          this.previewData = res;
+          this.previewOpen = true;
+          showToast(
+            res.ok ? `Chạy thử thành công: bắt được ${res.count} mục` : (res.error || 'Chạy thử không lấy được dữ liệu'),
+            res.ok ? 'success' : 'error',
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.testingJobId = null;
+          refreshIcons();
+        }
+      },
+
+      async testDraftFromModal() {
+        this.validateField('url');
+        this.validateField('selector');
+        if (this.formErrors.url || this.formErrors.selector) return;
+
+        this.testingDraft = true;
+        try {
+          const endpoint = this.editingJobId
+            ? `/api/scraper/jobs/${this.editingJobId}/test`
+            : '/api/scraper/preview';
+          const res = await apiFetch(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ url: this.form.url.trim(), selector: this.form.selector.trim() }),
+          });
+          this.previewData = res;
+          this.previewOpen = true;
+          showToast(
+            res.ok ? `Selector khớp ${res.count} mục` : (res.error || 'Chạy thử thất bại'),
+            res.ok ? 'success' : 'error',
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.testingDraft = false;
+          refreshIcons();
+        }
+      },
+    };
+  }
+</script>
+
+<%- include('partials/footer') %>
