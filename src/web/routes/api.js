@@ -5,24 +5,31 @@ import {
   addTodo,
   clearUserWarning,
   countPendingReminders,
+  createCrawlJob,
   createReminder,
+  deleteCrawlJob,
   deleteReminderById,
   deleteTodoById,
+  getCrawlJobById,
   getGuildSettings,
   getTopXp,
+  isScraperEnabled,
   listAllReminders,
   listAllTodos,
   listBadWords,
+  listCrawlJobs,
   listUserWarnings,
   removeBadWord,
   resetUserXp,
   setUserXp,
   toggleTodoById,
+  updateCrawlJob,
   upsertGuildSettings,
 } from '../../database/db.js';
 import { clearAllContexts, DEFAULT_SYSTEM_INSTRUCTION, getContextChannelCount } from '../../services/aiService.js';
-import { parseReminderTime } from '../../services/cronService.js';
+import { parseReminderTime, validateMinIntervalCron } from '../../services/cronService.js';
 import { getQueueInfo, skipTrack, stopPlayback } from '../../services/musicService.js';
+import { scrapeUrl, validateHttpUrl } from '../../services/scraperService.js';
 import { requireAuth } from '../middlewares/auth.js';
 
 const VALID_PROVIDERS = new Set(['gemini', 'openai', 'deepseek', 'custom']);
@@ -51,7 +58,45 @@ function sanitizeSettings(s) {
     ai_model: s.ai_model || '',
     ai_base_url: s.ai_base_url || '',
     has_ai_api_key: Boolean(s.ai_api_key),
+    scraper_enabled: s.scraper_enabled !== 0,
   };
+}
+
+function parseCrawlJobInput(b, isUpdate = false) {
+  const out = {};
+  const need = (k) => !isUpdate || b[k] !== undefined;
+
+  if (need('name')) {
+    const name = String(b.name || '').trim();
+    if (!name || name.length > 100) return { error: 'Tên nguồn không hợp lệ (1-100 ký tự).' };
+    out.name = name;
+  }
+  if (need('channel_id')) {
+    const channelId = String(b.channel_id || '').trim();
+    if (!channelId) return { error: 'Thiếu channel_id nhận tin.' };
+    out.channel_id = channelId;
+  }
+  if (need('url')) {
+    const url = validateHttpUrl(b.url);
+    if (!url) return { error: 'URL không hợp lệ (chỉ hỗ trợ http:// hoặc https://).' };
+    out.url = url;
+  }
+  if (need('selector')) {
+    const selector = String(b.selector || '').trim();
+    if (!selector || selector.length > 300) return { error: 'CSS selector không hợp lệ (1-300 ký tự).' };
+    out.selector = selector;
+  }
+  if (need('cron_schedule')) {
+    const expr = String(b.cron_schedule || '').trim();
+    if (!validateMinIntervalCron(expr, 15)) {
+      return { error: 'Chu kỳ cron không hợp lệ hoặc dưới mức tối thiểu 15 phút (VD: */15 * * * *).' };
+    }
+    out.cron_schedule = expr;
+  }
+  if (b.is_active !== undefined) {
+    out.is_active = Boolean(b.is_active);
+  }
+  return { data: out };
 }
 
 export function createApiRouter(client) {
@@ -347,6 +392,67 @@ export function createApiRouter(client) {
   router.post('/music/stop', (_req, res) => {
     const { guildId } = resolveGuild(client);
     res.json({ stopped: guildId ? stopPlayback(guildId) : false });
+  });
+
+  router.post('/scraper/toggle', (req, res) => {
+    const { guildId } = resolveGuild(client);
+    if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+    const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : !isScraperEnabled(guildId);
+    const updated = upsertGuildSettings(guildId, { scraper_enabled: nextEnabled ? 1 : 0 });
+    res.json({ scraper_enabled: updated.scraper_enabled !== 0 });
+  });
+
+  router.get('/scraper/jobs', (_req, res) => {
+    const { guildId } = resolveGuild(client);
+    res.json({
+      scraper_enabled: isScraperEnabled(guildId),
+      items: listCrawlJobs(),
+    });
+  });
+
+  router.post('/scraper/jobs', (req, res) => {
+    const parsed = parseCrawlJobInput(req.body ?? {}, false);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const item = createCrawlJob(parsed.data);
+    res.status(201).json({ item });
+  });
+
+  router.put('/scraper/jobs/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID job không hợp lệ.' });
+    const parsed = parseCrawlJobInput(req.body ?? {}, true);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const item = updateCrawlJob(id, parsed.data);
+    if (!item) return res.status(404).json({ error: 'Không tìm thấy crawl job.' });
+    res.json({ item });
+  });
+
+  router.delete('/scraper/jobs/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID job không hợp lệ.' });
+    if (!deleteCrawlJob(id)) return res.status(404).json({ error: 'Không tìm thấy crawl job.' });
+    res.json({ deleted: true });
+  });
+
+  router.post('/scraper/jobs/:id/test', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'ID job không hợp lệ.' });
+    const job = getCrawlJobById(id);
+    if (!job) return res.status(404).json({ error: 'Không tìm thấy crawl job.' });
+
+    const { guildId } = resolveGuild(client);
+    const result = await scrapeUrl(job.url, job.selector, { guildId });
+    res.json({
+      ok: result.ok,
+      disabled: Boolean(result.disabled),
+      url: job.url,
+      selector: job.selector,
+      count: result.items?.length ?? 0,
+      preview: result.preview || '',
+      items: result.items || [],
+      hash: result.hash || null,
+      error: result.error || null,
+    });
   });
 
   return router;

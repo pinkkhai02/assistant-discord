@@ -17,6 +17,7 @@ const GUILD_SETTINGS_EXTRA_COLUMNS = [
   ['ai_model', 'TEXT'],
   ['ai_base_url', 'TEXT'],
   ['ai_api_key', 'TEXT'],
+  ['scraper_enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK (scraper_enabled IN (0, 1))'],
 ];
 
 function migrateDb(instance) {
@@ -112,6 +113,18 @@ export function initDb(dbPath = DEFAULT_DB_PATH) {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (guild_id, user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS crawl_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      selector TEXT NOT NULL,
+      cron_schedule TEXT NOT NULL,
+      last_item_hash TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   migrateDb(instance);
@@ -168,10 +181,19 @@ export function getGuildSettings(guildId) {
       ai_model: null,
       ai_base_url: null,
       ai_api_key: null,
+      scraper_enabled: 1,
       banned_words: badWords,
     };
   }
   return { ...row, banned_words: badWords };
+}
+
+export function isScraperEnabled(guildId = process.env.GUILD_ID || '') {
+  if (guildId) {
+    return getGuildSettings(guildId).scraper_enabled !== 0;
+  }
+  const row = getDb().prepare('SELECT scraper_enabled FROM guild_settings ORDER BY updated_at DESC LIMIT 1').get();
+  return row ? row.scraper_enabled !== 0 : true;
 }
 
 export function upsertGuildSettings(guildId, patch) {
@@ -189,6 +211,7 @@ export function upsertGuildSettings(guildId, patch) {
     ai_model: pick('ai_model', current.ai_model),
     ai_base_url: pick('ai_base_url', current.ai_base_url),
     ai_api_key: pick('ai_api_key', current.ai_api_key),
+    scraper_enabled: pick('scraper_enabled', current.scraper_enabled ?? 1) ? 1 : 0,
     updated_at: Date.now(),
   };
 
@@ -197,11 +220,11 @@ export function upsertGuildSettings(guildId, patch) {
       INSERT INTO guild_settings (
         guild_id, welcome_channel_id, welcome_message, default_role_id,
         default_timeout_minutes, ai_mention_enabled, ai_system_prompt,
-        ai_provider, ai_model, ai_base_url, ai_api_key, updated_at
+        ai_provider, ai_model, ai_base_url, ai_api_key, scraper_enabled, updated_at
       ) VALUES (
         @guild_id, @welcome_channel_id, @welcome_message, @default_role_id,
         @default_timeout_minutes, @ai_mention_enabled, @ai_system_prompt,
-        @ai_provider, @ai_model, @ai_base_url, @ai_api_key, @updated_at
+        @ai_provider, @ai_model, @ai_base_url, @ai_api_key, @scraper_enabled, @updated_at
       )
       ON CONFLICT(guild_id) DO UPDATE SET
         welcome_channel_id = excluded.welcome_channel_id,
@@ -214,6 +237,7 @@ export function upsertGuildSettings(guildId, patch) {
         ai_model = excluded.ai_model,
         ai_base_url = excluded.ai_base_url,
         ai_api_key = excluded.ai_api_key,
+        scraper_enabled = excluded.scraper_enabled,
         updated_at = excluded.updated_at
     `)
     .run(next);
@@ -364,4 +388,55 @@ export function listUserWarnings(guildId) {
 
 export function clearUserWarning(guildId, userId) {
   return getDb().prepare('DELETE FROM user_warnings WHERE guild_id = ? AND user_id = ?').run(guildId, userId).changes > 0;
+}
+
+export function listCrawlJobs(activeOnly = false) {
+  const sql = activeOnly
+    ? 'SELECT * FROM crawl_jobs WHERE is_active = 1 ORDER BY id ASC'
+    : 'SELECT * FROM crawl_jobs ORDER BY id DESC';
+  return getDb().prepare(sql).all();
+}
+
+export function getCrawlJobById(id) {
+  return getDb().prepare('SELECT * FROM crawl_jobs WHERE id = ?').get(id) ?? null;
+}
+
+export function createCrawlJob({ name, channel_id, url, selector, cron_schedule, is_active = 1 }, nowMs = Date.now()) {
+  const activeVal = is_active ? 1 : 0;
+  const info = getDb()
+    .prepare(
+      'INSERT INTO crawl_jobs (name, channel_id, url, selector, cron_schedule, last_item_hash, is_active, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)'
+    )
+    .run(name, channel_id, url, selector, cron_schedule, activeVal, nowMs);
+  return getCrawlJobById(Number(info.lastInsertRowid));
+}
+
+export function updateCrawlJob(id, patch, nowMs = Date.now()) {
+  const cur = getCrawlJobById(id);
+  if (!cur) return null;
+  const pick = (k, fb) => (patch[k] !== undefined ? patch[k] : fb);
+  const next = {
+    id,
+    name: pick('name', cur.name),
+    channel_id: pick('channel_id', cur.channel_id),
+    url: pick('url', cur.url),
+    selector: pick('selector', cur.selector),
+    cron_schedule: pick('cron_schedule', cur.cron_schedule),
+    is_active: pick('is_active', cur.is_active) ? 1 : 0,
+    updated_at: nowMs,
+  };
+  getDb()
+    .prepare(
+      'UPDATE crawl_jobs SET name = @name, channel_id = @channel_id, url = @url, selector = @selector, cron_schedule = @cron_schedule, is_active = @is_active, updated_at = @updated_at WHERE id = @id'
+    )
+    .run(next);
+  return getCrawlJobById(id);
+}
+
+export function updateCrawlJobHash(id, hash, updatedAt = Date.now()) {
+  return getDb().prepare('UPDATE crawl_jobs SET last_item_hash = ?, updated_at = ? WHERE id = ?').run(hash, updatedAt, id).changes > 0;
+}
+
+export function deleteCrawlJob(id) {
+  return getDb().prepare('DELETE FROM crawl_jobs WHERE id = ?').run(id).changes > 0;
 }

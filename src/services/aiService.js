@@ -193,9 +193,14 @@ export async function askInChannel(channelId, authorName, prompt, generateOrOpts
   return reply;
 }
 
-export async function summarizeMessages(messages, generateOrOpts = defaultGenerate) {
+export async function askPrompt(prompt, generateOrOpts = defaultGenerate) {
   const opts = typeof generateOrOpts === 'function' ? { generateFn: generateOrOpts } : generateOrOpts;
   const generateFn = opts.generateFn ?? defaultGenerate;
+  const out = await generateFn([{ role: 'user', parts: [{ text: prompt }] }], undefined, opts);
+  return typeof out === 'string' ? out : out.text;
+}
+
+export async function summarizeMessages(messages, generateOrOpts = defaultGenerate) {
   const formatted = messages
     .filter((m) => m.content?.trim())
     .map((m) => `${m.author?.username || 'User'}: ${m.content.trim()}`)
@@ -204,6 +209,5 @@ export async function summarizeMessages(messages, generateOrOpts = defaultGenera
   if (!formatted) return 'Không có tin nhắn văn bản nào để tóm tắt.';
 
   const prompt = `Hãy tóm tắt ngắn gọn các ý chính từ đoạn hội thoại Discord sau thành các gạch đầu dòng rõ ràng:\n\n${formatted}`;
-  const out = await generateFn([{ role: 'user', parts: [{ text: prompt }] }], undefined, opts);
-  return typeof out === 'string' ? out : out.text;
+  return askPrompt(prompt, generateOrOpts);
 }
