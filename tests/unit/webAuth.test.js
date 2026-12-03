@@ -96,7 +96,19 @@ test('Express dashboard blocks unauthenticated API/pages and grants cookie sessi
     const settingsRes = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
     const settingsJson = await settingsRes.json();
     assert.equal(settingsJson.settings.has_ai_api_key, true);
+    assert.equal(settingsJson.settings.badwords_enabled, true);
     assert.equal('ai_api_key' in settingsJson.settings, false);
+
+    const toggleRes = await fetch(`${base}/api/badwords/toggle`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(toggleRes.status, 200);
+    assert.deepEqual(await toggleRes.json(), { badwords_enabled: false });
+
+    const afterToggle = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+    assert.equal((await afterToggle.json()).settings.badwords_enabled, false);
   } finally {
     server.close();
     if (prevPass === undefined) delete process.env.DASHBOARD_PASSWORD;

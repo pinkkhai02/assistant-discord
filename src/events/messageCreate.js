@@ -9,7 +9,9 @@ export const name = Events.MessageCreate;
 export async function execute(message) {
   if (message.author.bot || !message.guild) return;
 
-  if (findBannedWord(message.guild.id, message.content)) {
+  const settings = getGuildSettings(message.guild.id);
+
+  if (settings.badwords_enabled !== 0 && findBannedWord(message.guild.id, message.content)) {
     await message.delete().catch(() => {});
     const { warnCount, timeoutMs } = recordWarningAndGetTimeoutMs(message.guild.id, message.author.id);
     let notice;
@@ -31,7 +33,6 @@ export async function execute(message) {
   }
 
   if (message.mentions.users.has(message.client.user.id)) {
-    const settings = getGuildSettings(message.guild.id);
     if (settings.ai_mention_enabled) {
       const prompt = message.content.replace(new RegExp(`<@!?${message.client.user.id}>`, 'g'), '').trim()
         || 'Xin chào, bạn cần mình hỗ trợ gì?';

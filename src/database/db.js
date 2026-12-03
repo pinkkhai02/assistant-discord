@@ -18,6 +18,7 @@ const GUILD_SETTINGS_EXTRA_COLUMNS = [
   ['ai_base_url', 'TEXT'],
   ['ai_api_key', 'TEXT'],
   ['scraper_enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK (scraper_enabled IN (0, 1))'],
+  ['badwords_enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK (badwords_enabled IN (0, 1))'],
 ];
 
 function migrateDb(instance) {
@@ -182,6 +183,7 @@ export function getGuildSettings(guildId) {
       ai_base_url: null,
       ai_api_key: null,
       scraper_enabled: 1,
+      badwords_enabled: 1,
       banned_words: badWords,
     };
   }
@@ -212,6 +214,7 @@ export function upsertGuildSettings(guildId, patch) {
     ai_base_url: pick('ai_base_url', current.ai_base_url),
     ai_api_key: pick('ai_api_key', current.ai_api_key),
     scraper_enabled: pick('scraper_enabled', current.scraper_enabled ?? 1) ? 1 : 0,
+    badwords_enabled: pick('badwords_enabled', current.badwords_enabled ?? 1) ? 1 : 0,
     updated_at: Date.now(),
   };
 
@@ -220,11 +223,11 @@ export function upsertGuildSettings(guildId, patch) {
       INSERT INTO guild_settings (
         guild_id, welcome_channel_id, welcome_message, default_role_id,
         default_timeout_minutes, ai_mention_enabled, ai_system_prompt,
-        ai_provider, ai_model, ai_base_url, ai_api_key, scraper_enabled, updated_at
+        ai_provider, ai_model, ai_base_url, ai_api_key, scraper_enabled, badwords_enabled, updated_at
       ) VALUES (
         @guild_id, @welcome_channel_id, @welcome_message, @default_role_id,
         @default_timeout_minutes, @ai_mention_enabled, @ai_system_prompt,
-        @ai_provider, @ai_model, @ai_base_url, @ai_api_key, @scraper_enabled, @updated_at
+        @ai_provider, @ai_model, @ai_base_url, @ai_api_key, @scraper_enabled, @badwords_enabled, @updated_at
       )
       ON CONFLICT(guild_id) DO UPDATE SET
         welcome_channel_id = excluded.welcome_channel_id,
@@ -238,6 +241,7 @@ export function upsertGuildSettings(guildId, patch) {
         ai_base_url = excluded.ai_base_url,
         ai_api_key = excluded.ai_api_key,
         scraper_enabled = excluded.scraper_enabled,
+        badwords_enabled = excluded.badwords_enabled,
         updated_at = excluded.updated_at
     `)
     .run(next);

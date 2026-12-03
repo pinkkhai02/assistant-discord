@@ -93,6 +93,7 @@ function sanitizeSettings(s) {
     ai_base_url: s.ai_base_url || '',
     has_ai_api_key: Boolean(s.ai_api_key),
     scraper_enabled: s.scraper_enabled !== 0,
+    badwords_enabled: s.badwords_enabled !== 0,
   };
 }
 
@@ -254,6 +255,7 @@ export function createApiRouter(client) {
       patch.default_timeout_minutes = mins;
     }
     if (b.ai_mention_enabled !== undefined) patch.ai_mention_enabled = Boolean(b.ai_mention_enabled);
+    if (b.badwords_enabled !== undefined) patch.badwords_enabled = Boolean(b.badwords_enabled);
     if (b.ai_system_prompt !== undefined) {
       const prompt = String(b.ai_system_prompt || '').trim();
       if (prompt.length > 4000) return res.status(400).json({ error: 'System Prompt tối đa 4000 ký tự.' });
@@ -300,7 +302,20 @@ export function createApiRouter(client) {
 
   router.get('/badwords', (_req, res) => {
     const { guildId } = resolveGuild(client);
-    res.json({ items: guildId ? listBadWords(guildId) : [] });
+    res.json({
+      badwords_enabled: guildId ? getGuildSettings(guildId).badwords_enabled !== 0 : true,
+      items: guildId ? listBadWords(guildId) : [],
+    });
+  });
+
+  router.post('/badwords/toggle', (req, res) => {
+    const { guildId } = resolveGuild(client);
+    if (!guildId) return res.status(400).json({ error: 'Thiếu GUILD_ID.' });
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Trường enabled phải là boolean (true/false).' });
+    }
+    const updated = upsertGuildSettings(guildId, { badwords_enabled: req.body.enabled ? 1 : 0 });
+    res.json({ badwords_enabled: updated.badwords_enabled !== 0 });
   });
 
   router.post('/badwords', (req, res) => {

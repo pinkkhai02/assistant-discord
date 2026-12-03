@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initDb, upsertGuildSettings } from '../../src/database/db.js';
+import { getGuildSettings, initDb, listUserWarnings, upsertGuildSettings } from '../../src/database/db.js';
+import { execute as onMessageCreate } from '../../src/events/messageCreate.js';
+import { execute as onAutomod } from '../../src/commands/admin/automod.js';
 import { awardMessageXp, findBannedWord, recordWarningAndGetTimeoutMs } from '../../src/services/moderationService.js';
 import { normalizeForProfanity } from '../../src/utils/textNormalizer.js';
 
@@ -37,4 +39,43 @@ test('moderation banned words, progressive warnings, & 60s XP cooldown', () => {
   const afterCooldown = awardMessageXp('u1', t0 + 60_000);
   assert.equal(afterCooldown.awarded, true);
   assert.equal(afterCooldown.xp, 30);
+});
+
+test('messageCreate skips badword moderation when badwords_enabled is 0 and /automod toggles it', async () => {
+  initDb(':memory:');
+  upsertGuildSettings('g-mod', { banned_words: ['chui'], badwords_enabled: 0 });
+
+  let deleted = false;
+  const makeMsg = () => ({
+    author: { bot: false, id: 'u-msg', username: 'user' },
+    guild: { id: 'g-mod' },
+    content: 'chui bay',
+    mentions: { users: { has: () => false } },
+    client: { user: { id: 'bot-1' } },
+    channel: { send: async () => null },
+    delete: async () => {
+      deleted = true;
+    },
+  });
+
+  await onMessageCreate(makeMsg());
+  assert.equal(deleted, false);
+  assert.equal(listUserWarnings('g-mod').length, 0);
+
+  // /automod on enables filtering
+  let replyText = '';
+  await onAutomod({
+    inGuild: () => true,
+    guildId: 'g-mod',
+    options: { getString: () => 'on' },
+    reply: async ({ content }) => {
+      replyText = content;
+    },
+  });
+  assert.equal(getGuildSettings('g-mod').badwords_enabled, 1);
+  assert.ok(replyText.includes('BẬT'));
+
+  await onMessageCreate(makeMsg());
+  assert.equal(deleted, true);
+  assert.equal(listUserWarnings('g-mod')[0].warn_count, 1);
 });

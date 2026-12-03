@@ -162,10 +162,13 @@
 
   <!-- TAB 2: Banned Words (Tag/Chip Manager) -->
   <section x-cloak x-show="tab === 'badwords'" class="rounded-2xl bg-card border border-borderc p-5 sm:p-6 space-y-5">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-borderc">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-borderc">
       <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
-          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+        <div
+          class="w-9 h-9 rounded-xl border flex items-center justify-center transition-colors shrink-0"
+          :class="badwordsEnabled ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-400' : 'bg-inputBg border-borderc text-[#8C94AC]'"
+        >
+          <i :data-lucide="badwordsEnabled ? 'shield-check' : 'shield-off'" class="w-4 h-4"></i>
         </div>
         <div>
           <h2 class="text-base font-bold text-white">Danh sách Từ cấm (Auto-Mod)</h2>
@@ -173,36 +176,91 @@
         </div>
       </div>
 
-      <div class="relative w-full sm:w-64">
+      <!-- Top-Right Status Badge & Toggle Switch -->
+      <div class="flex flex-wrap items-center gap-3 self-start lg:self-auto">
+        <span
+          role="status"
+          aria-atomic="true"
+          class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-colors"
+          :class="badwordsEnabled ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300' : 'bg-slate-500/15 border-slate-500/35 text-slate-300'"
+        >
+          <span class="relative flex h-2 w-2">
+            <span x-show="badwordsEnabled" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span :class="badwordsEnabled ? 'bg-emerald-400' : 'bg-slate-400'" class="relative inline-flex rounded-full h-2 w-2"></span>
+          </span>
+          <span x-text="badwordsEnabled ? 'Đang bảo vệ' : 'Đã tạm tắt'"></span>
+        </span>
+
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="badwordsEnabled"
+          aria-label="Bật hoặc tắt bộ lọc từ cấm Auto-Mod"
+          @click="toggleBadwords()"
+          :disabled="togglingBadwords"
+          class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          :class="badwordsEnabled ? 'bg-emerald-500/15 border-emerald-400/35 hover:bg-emerald-500/20' : 'bg-inputBg border-borderc hover:bg-cardHover'"
+        >
+          <span
+            class="relative inline-flex h-5 w-10 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200"
+            :class="badwordsEnabled ? 'bg-emerald-500' : 'bg-[#353C57]'"
+          >
+            <span
+              :class="badwordsEnabled ? 'translate-x-5' : 'translate-x-0'"
+              class="pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transition duration-200"
+            ></span>
+          </span>
+          <span class="text-xs font-semibold text-white">
+            <span x-show="!togglingBadwords" x-text="badwordsEnabled ? 'Bật lọc' : 'Tắt lọc'"></span>
+            <span x-show="togglingBadwords">Đang lưu...</span>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Paused Notice (non-blocking) -->
+    <div
+      x-show="!badwordsEnabled"
+      class="flex items-center gap-2.5 rounded-xl bg-slate-500/10 border border-slate-500/30 px-3.5 py-2.5 text-xs text-slate-300"
+    >
+      <i data-lucide="info" class="w-4 h-4 text-slate-400 shrink-0"></i>
+      <span>Bộ lọc tự động đang tạm tắt — tin nhắn chứa từ cấm sẽ không bị xóa hay cộng cảnh cáo, nhưng bạn vẫn có thể thêm/xóa từ khóa bên dưới.</span>
+    </div>
+
+    <div class="flex flex-col md:flex-row gap-2.5">
+      <form @submit.prevent="addWord()" class="flex-1 flex flex-col sm:flex-row gap-2.5">
+        <input
+          type="text"
+          x-model="newWord"
+          placeholder="Nhập từ hoặc cụm từ cấm mới..."
+          class="flex-1 px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+        />
+        <button
+          type="submit"
+          :disabled="addingWord"
+          class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+        >
+          <i :data-lucide="addingWord ? 'loader-2' : 'plus'" class="w-4 h-4" :class="addingWord ? 'animate-spin' : ''"></i>
+          <span x-text="addingWord ? 'Đang thêm...' : 'Thêm từ cấm'"></span>
+        </button>
+      </form>
+
+      <div class="relative w-full md:w-56">
         <i data-lucide="search" class="w-4 h-4 text-[#7A8299] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
         <input
           type="search"
           x-model="wordSearch"
           placeholder="Lọc nhanh từ cấm..."
-          class="w-full pl-9 pr-3 py-2 rounded-xl bg-inputBg border border-borderc text-xs text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
+          class="w-full h-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-inputBg border border-borderc text-xs text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
         />
       </div>
     </div>
 
-    <form @submit.prevent="addWord()" class="flex flex-col sm:flex-row gap-2.5">
-      <input
-        type="text"
-        x-model="newWord"
-        placeholder="Nhập từ hoặc cụm từ cấm mới..."
-        class="flex-1 px-3.5 py-2.5 rounded-xl bg-inputBg border border-borderc text-sm text-slate-100 placeholder:text-[#666F8A] focus:border-amber-400 focus:outline-none"
-      />
-      <button
-        type="submit"
-        :disabled="addingWord"
-        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#11131C] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
-      >
-        <i :data-lucide="addingWord ? 'loader-2' : 'plus'" class="w-4 h-4" :class="addingWord ? 'animate-spin' : ''"></i>
-        <span x-text="addingWord ? 'Đang thêm...' : 'Thêm từ cấm'"></span>
-      </button>
-    </form>
-
-    <!-- Chips Grid -->
-    <div class="min-h-[120px] rounded-xl bg-inputBg/70 border border-borderc p-4">
+    <!-- Chips Grid (dimmed when filter paused, still interactive) -->
+    <div
+      class="min-h-[120px] rounded-xl bg-inputBg/70 border border-borderc p-4 transition-opacity duration-200"
+      :class="badwordsEnabled ? 'opacity-100' : 'opacity-60'"
+    >
       <template x-if="filteredBadwords.length === 0">
         <div class="py-8 text-center text-sm text-[#8C94AC]">
           <span x-text="badwords.length === 0 ? 'Chưa có từ cấm nào trong danh sách.' : 'Không tìm thấy từ khóa phù hợp.'"></span>
@@ -328,6 +386,8 @@
       channels: [],
       roles: [],
       badwords: [],
+      badwordsEnabled: true,
+      togglingBadwords: false,
       warnings: [],
       wordSearch: '',
       newWord: '',
@@ -367,6 +427,7 @@
           this.form.default_role_id = s.default_role_id || '';
           this.form.default_timeout_minutes = s.default_timeout_minutes || 5;
           this.form.welcome_message = s.welcome_message || '';
+          if (typeof s.badwords_enabled === 'boolean') this.badwordsEnabled = s.badwords_enabled;
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -403,9 +464,32 @@
         try {
           const data = await apiFetch('/api/badwords');
           this.badwords = data.items || [];
+          if (typeof data.badwords_enabled === 'boolean') this.badwordsEnabled = data.badwords_enabled;
         } catch (err) {
           showToast(err.message, 'error');
         } finally {
+          refreshIcons();
+        }
+      },
+
+      async toggleBadwords() {
+        this.togglingBadwords = true;
+        try {
+          const res = await apiFetch('/api/badwords/toggle', {
+            method: 'POST',
+            body: JSON.stringify({ enabled: !this.badwordsEnabled }),
+          });
+          this.badwordsEnabled = Boolean(res.badwords_enabled);
+          showToast(
+            this.badwordsEnabled
+              ? 'Đã bật bộ lọc từ cấm (Auto-Mod)'
+              : 'Đã tạm tắt bộ lọc từ cấm',
+            this.badwordsEnabled ? 'success' : 'info',
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          this.togglingBadwords = false;
           refreshIcons();
         }
       },
